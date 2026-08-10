@@ -14,7 +14,7 @@ const LIBELLE_CATEGORIE = {
 };
 
 function ModaleArticle({ article = null, boutiqueParDefaut, onFermer, onEnregistre }) {
-  const { estAdmin } = useAuth();
+  const { estAdmin, utilisateur } = useAuth();
   const { boutiques } = useReferentiel();
   const edition = article !== null;
   const [form, setForm] = useState({
@@ -24,8 +24,10 @@ function ModaleArticle({ article = null, boutiqueParDefaut, onFermer, onEnregist
     unite: article?.unite ?? '',
     seuil_alerte: article?.seuil_alerte != null ? String(article.seuil_alerte) : '',
     note: article?.note ?? '',
-    // Un admin n'a pas de boutique : le stock est toujours celui d'un point de vente.
-    boutique_id: article?.boutique_id ?? boutiqueParDefaut ?? boutiques[0]?.id ?? '',
+    // Un admin n'a pas de boutique : le stock est toujours celui d'un point de
+    // vente, il doit donc le désigner. Un vendeur est ramené à sa boutique.
+    boutique_id: article?.boutique_id
+      ?? (estAdmin ? (boutiqueParDefaut ?? boutiques[0]?.id ?? '') : utilisateur.boutique_id),
   });
   const [erreur, setErreur] = useState(null);
   const [envoi, setEnvoi] = useState(false);

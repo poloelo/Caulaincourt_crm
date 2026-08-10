@@ -85,7 +85,7 @@ boutique ─┬─< utilisateur
           │           │                      └─< rappel
           │           └─< rappel  (soin, fournisseur, VIP annuels, libre)
           ├─< soin        (boutique qui a réalisé le soin)
-          ├─< evenement   (agenda / RDV)
+          ├─< evenement   (agenda / RDV, visibilité perso | boutique | globale)
           ├─< stock_article
           └─< note_boutique  (1 note par boutique)
 
@@ -222,7 +222,8 @@ Trois objets simples, tous cloisonnés par boutique via le même middleware que 
 reste :
 
 - **`evenement`** — titre, date, heure facultative, note, boutique, client
-  facultatif. Alimente le calendrier du dashboard aux côtés des rappels.
+  facultatif et **niveau de visibilité**. Alimente le calendrier du dashboard
+  aux côtés des rappels. Voir ci-dessous.
 - **`stock_article`** — consommables d'atelier (teinture, crème, cirage,
   accessoire) avec quantité et seuil d'alerte facultatif. Pas de mouvements
   détaillés au MVP : la quantité est éditable directement, et `sous_seuil` est
@@ -230,6 +231,37 @@ reste :
 - **`note_boutique`** — une note libre par boutique, clé primaire sur
   `boutique_id`. Un admin doit désigner la boutique : il n'existe pas de note
   « toutes boutiques », une note d'organisation appartient à un point de vente.
+
+### Visibilité des événements
+
+Un événement porte un niveau : `perso`, `boutique` ou `globale`. La règle de
+lecture est un **prédicat SQL unique** (`src/services/evenements.js`,
+`predicatVisibilite`) réutilisé par la liste et par le calendrier — deux
+implémentations divergentes auraient tôt ou tard laissé fuir un événement
+personnel dans le calendrier.
+
+| Niveau | Qui le voit |
+| --- | --- |
+| `perso` | son auteur, **et personne d'autre — pas même l'admin** |
+| `boutique` | toute l'équipe de la boutique, plus les admins |
+| `globale` | tout le monde, quelle que soit la boutique |
+
+Ce prédicat est **distinct du filtre de portée** `boutiqueDePortee`, et c'est
+volontaire : la portée sert à *restreindre* volontairement l'affichage, la
+visibilité à *autoriser*. Les confondre casserait le cas « événement global créé
+au Marais, lu depuis Lyon » — le filtre de portée d'un vendeur le ramènerait à
+sa seule boutique. La portée n'est donc appliquée qu'aux admins, qui l'utilisent
+comme filtre d'analyse.
+
+Écriture : l'auteur peut toujours modifier ou supprimer ; un admin intervient
+sur les niveaux `boutique` et `globale` ; un vendeur gère les événements
+d'équipe de sa propre boutique. **Personne ne touche au `perso` d'un autre**, et
+seul l'auteur peut changer le niveau de visibilité — un admin ne doit pas
+pouvoir rendre public l'événement d'équipe de quelqu'un d'autre.
+
+Un événement qu'on n'a pas le droit de voir répond **404 et non 403** : un 403
+confirmerait qu'un événement existe à cette adresse, ce qui est déjà une fuite
+pour un contenu personnel.
 
 ## Cycle de vie d'un rappel
 

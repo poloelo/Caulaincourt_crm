@@ -4,6 +4,7 @@ import { ApiError, asyncHandler } from '../utils/erreurs.js';
 import { texteOptionnel } from '../utils/validation.js';
 import { boutiqueDePortee, estAdmin } from '../middleware/auth.js';
 import { statistiquesRappels } from '../services/rappels.js';
+import { predicatVisibilite } from '../services/evenements.js';
 import { aujourdhui, ajouterMois } from '../utils/dates.js';
 
 const router = Router();
@@ -43,16 +44,21 @@ router.get('/calendrier', asyncHandler(async (req, res) => {
      ORDER BY r.date_echeance, r.id
   `).all(params);
 
+  // Le calendrier applique exactement le même filtre de visibilité que l'écran
+  // Événements : perso au seul auteur, boutique à son équipe, globale à tous.
+  // La portée boutique ne s'y ajoute que pour un admin (cf. services/evenements.js).
+  const droits = predicatVisibilite(req);
   const evenements = db.prepare(`
-    SELECT e.id, e.titre, e.date, e.heure, e.note,
+    SELECT e.id, e.titre, e.date, e.heure, e.note, e.visibilite,
            b.nom AS boutique_nom, c.nom AS client_nom, c.prenom AS client_prenom
       FROM evenement e
       JOIN boutique b ON b.id = e.boutique_id
       LEFT JOIN client c ON c.id = e.client_id
      WHERE e.date BETWEEN @debut AND @fin
-       ${boutiqueId !== null ? 'AND e.boutique_id = @boutique_id' : ''}
+       AND ${droits.sql}
+       ${estAdmin(req) && boutiqueId !== null ? 'AND e.boutique_id = @boutique_id' : ''}
      ORDER BY e.date, IFNULL(e.heure, '99:99'), e.id
-  `).all(params);
+  `).all({ ...params, ...droits.params });
 
   res.json({ mois, debut, fin, aujourdhui: aujourdhui(), rappels, evenements });
 }));

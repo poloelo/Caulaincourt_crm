@@ -3,9 +3,12 @@ import { getDb } from '../db/index.js';
 import { ApiError, asyncHandler } from '../utils/erreurs.js';
 import {
   texteObligatoire, texteOptionnel, dateObligatoire, dateOptionnelle, entierObligatoire,
-  entierOptionnel,
+  entierOptionnel, valeurParmi,
 } from '../utils/validation.js';
 import { boutiqueDePortee, verifierEcritureBoutique, estAdmin } from '../middleware/auth.js';
+import {
+  VISIBILITES, predicatVisibilite, peutEcrireEvenement, exigerEcritureEvenement,
+} from '../services/evenements.js';
 
 const router = Router();
 
@@ -24,31 +27,54 @@ function getEvenement(id) {
   return evenement;
 }
 
-function verifierEcriture(req, evenement) {
-  if (estAdmin(req)) return;
-  if (evenement.boutique_id !== req.utilisateur.boutique_id) {
-    throw ApiError.forbidden('Cet événement appartient à une autre boutique.');
-  }
+/**
+ * Un événement que l'utilisateur n'a pas le droit de voir doit répondre 404 et
+ * non 403 : révéler qu'un événement personnel existe à cette adresse serait
+ * déjà une fuite d'information.
+ */
+function getEvenementVisible(req, id) {
+  const evenement = getEvenement(id);
+  const { sql, params } = predicatVisibilite(req);
+  const visible = getDb().prepare(`
+    SELECT 1 FROM evenement e WHERE e.id = @id AND ${sql}
+  `).get({ ...params, id });
+  if (!visible) throw ApiError.notFound('Événement introuvable.');
+  return evenement;
 }
 
-// GET /api/evenements?du=&au=
+// GET /api/evenements?du=&au=&visibilite=
 router.get('/', asyncHandler(async (req, res) => {
   const boutiqueId = boutiqueDePortee(req);
   const du = dateOptionnelle(req.query.du, 'du');
   const au = dateOptionnelle(req.query.au, 'au');
+  const visibilite = valeurParmi(req.query.visibilite, 'visibilite', VISIBILITES, { obligatoire: false });
   const limite = entierOptionnel(req.query.limite, 'limite', { min: 1, max: 500 }) ?? 200;
 
-  const conditions = [];
-  const params = { limite };
-  if (boutiqueId !== null) { conditions.push('e.boutique_id = @boutique_id'); params.boutique_id = boutiqueId; }
+  const droits = predicatVisibilite(req);
+  const conditions = [droits.sql];
+  const params = { ...droits.params, limite };
+
+  // Le filtre de portée boutique ne s'applique qu'à l'admin : pour un vendeur,
+  // c'est le prédicat de visibilité qui décide, sinon les événements globaux
+  // des autres boutiques disparaîtraient de son agenda.
+  if (estAdmin(req) && boutiqueId !== null) {
+    conditions.push('e.boutique_id = @boutique_id');
+    params.boutique_id = boutiqueId;
+  }
   if (du) { conditions.push('e.date >= @du'); params.du = du; }
   if (au) { conditions.push('e.date <= @au'); params.au = au; }
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  if (visibilite) { conditions.push('e.visibilite = @visibilite'); params.visibilite = visibilite; }
+
+  const evenements = getDb().prepare(`
+    ${SELECT_EVENEMENT}
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY e.date ASC, IFNULL(e.heure, '99:99'), e.id
+     LIMIT @limite
+  `).all(params);
 
   res.json({
-    evenements: getDb().prepare(`
-      ${SELECT_EVENEMENT} ${where} ORDER BY e.date ASC, IFNULL(e.heure, '99:99'), e.id LIMIT @limite
-    `).all(params),
+    evenements: evenements.map((e) => ({ ...e, modifiable: peutEcrireEvenement(req, e) })),
+    visibilites: VISIBILITES,
   });
 }));
 
@@ -72,6 +98,10 @@ router.post('/', asyncHandler(async (req, res) => {
     date: dateObligatoire(req.body?.date, 'date'),
     heure: texteOptionnel(req.body?.heure, 'heure', { max: 5 }),
     note: texteOptionnel(req.body?.note, 'note'),
+    // Par défaut un événement est visible de l'équipe : c'est le cas le plus
+    // fréquent en boutique, et le moins surprenant si l'on oublie le champ.
+    visibilite: valeurParmi(req.body?.visibilite, 'visibilite', VISIBILITES,
+      { obligatoire: false, defaut: 'boutique' }),
     boutique_id: boutiqueId,
     client_id: clientId,
     cree_par: req.utilisateur.id,
@@ -81,16 +111,16 @@ router.post('/', asyncHandler(async (req, res) => {
   }
 
   const info = db.prepare(`
-    INSERT INTO evenement (titre, date, heure, note, boutique_id, client_id, cree_par)
-    VALUES (@titre, @date, @heure, @note, @boutique_id, @client_id, @cree_par)
+    INSERT INTO evenement (titre, date, heure, note, visibilite, boutique_id, client_id, cree_par)
+    VALUES (@titre, @date, @heure, @note, @visibilite, @boutique_id, @client_id, @cree_par)
   `).run(donnees);
 
   res.status(201).json({ evenement: getEvenement(info.lastInsertRowid) });
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {
-  const evenement = getEvenement(entierObligatoire(req.params.id, 'id'));
-  verifierEcriture(req, evenement);
+  const evenement = getEvenementVisible(req, entierObligatoire(req.params.id, 'id'));
+  exigerEcritureEvenement(req, evenement);
 
   const maj = {};
   if ('titre' in req.body) maj.titre = texteObligatoire(req.body.titre, 'titre', { max: 160 });
@@ -98,6 +128,14 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if ('heure' in req.body) maj.heure = texteOptionnel(req.body.heure, 'heure', { max: 5 });
   if ('note' in req.body) maj.note = texteOptionnel(req.body.note, 'note');
   if ('client_id' in req.body) maj.client_id = entierOptionnel(req.body.client_id, 'client_id');
+  if ('visibilite' in req.body) {
+    // Seul l'auteur choisit le niveau de visibilité : un admin ne doit pas
+    // pouvoir rendre public l'événement d'équipe de quelqu'un d'autre.
+    if (evenement.cree_par !== req.utilisateur.id) {
+      throw ApiError.forbidden('Seul l’auteur d’un événement peut changer sa visibilité.');
+    }
+    maj.visibilite = valeurParmi(req.body.visibilite, 'visibilite', VISIBILITES);
+  }
   if (Object.keys(maj).length === 0) throw ApiError.badRequest('Aucun champ à mettre à jour.');
 
   getDb().prepare(`
@@ -110,8 +148,8 @@ router.patch('/:id', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const evenement = getEvenement(entierObligatoire(req.params.id, 'id'));
-  verifierEcriture(req, evenement);
+  const evenement = getEvenementVisible(req, entierObligatoire(req.params.id, 'id'));
+  exigerEcritureEvenement(req, evenement);
   getDb().prepare('DELETE FROM evenement WHERE id = ?').run(evenement.id);
   res.json({ ok: true });
 }));

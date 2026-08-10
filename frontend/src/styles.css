@@ -348,6 +348,9 @@ textarea { resize: vertical; }
 .type-rappel { display: inline-flex; align-items: center; white-space: nowrap; }
 .etoile-vip { margin-right: .3rem; font-size: .9em; }
 .badge--vip { background: #fbf1d9; color: var(--ton-vip); }
+.badge--visibilite-perso { background: #f1efec; color: var(--encre-douce); }
+.badge--visibilite-boutique { background: #e8ebf4; color: var(--ton-evenement); }
+.badge--visibilite-globale { background: #e4f0f3; color: var(--ton-fournisseur); }
 .badge--fournisseur { background: #e4f0f3; color: var(--ton-fournisseur); margin-left: .4rem; }
 .tuile--vip { border-left-color: var(--ton-vip); }
 

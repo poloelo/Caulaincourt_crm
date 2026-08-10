@@ -67,10 +67,14 @@ export function prochaineOccurrenceAnnuelle(jourMois, depuis) {
   return candidat >= reference ? candidat : dateDansAnnee(annee + 1, jourMois);
 }
 
-/** Le lendemain d'une date ISO. */
-export function jourSuivant(dateIso) {
-  return new Date(Date.parse(`${dateIso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+/** Ajoute (ou retire, si négatif) un nombre de jours à une date ISO. */
+export function ajouterJours(dateIso, jours) {
+  return new Date(Date.parse(`${dateIso}T00:00:00Z`) + (jours * 86_400_000))
+    .toISOString().slice(0, 10);
 }
+
+/** Le lendemain d'une date ISO. */
+export const jourSuivant = (dateIso) => ajouterJours(dateIso, 1);
 
 /** Nombre de jours entre deux dates ISO (b - a). Négatif si b est antérieure. */
 export function diffJours(a, b) {

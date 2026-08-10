@@ -4,12 +4,14 @@ import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useReferentiel } from '../lib/ReferentielContext.jsx';
 import {
-  Alerte, Bouton, Carte, Champ, Chargement, Modale, Vide,
+  Alerte, Badge, Bouton, Carte, Champ, Chargement, Modale, Vide,
 } from '../components/ui.jsx';
-import { dateDuJour, formatDate } from '../lib/format.js';
+import {
+  AIDE_VISIBILITE, LIBELLE_VISIBILITE, dateDuJour, formatDate,
+} from '../lib/format.js';
 
 function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnregistre }) {
-  const { estAdmin } = useAuth();
+  const { estAdmin, utilisateur } = useAuth();
   const { boutiques } = useReferentiel();
   const edition = evenement !== null;
   const [form, setForm] = useState({
@@ -17,10 +19,16 @@ function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnre
     date: evenement?.date ?? dateDuJour(),
     heure: evenement?.heure ?? '',
     note: evenement?.note ?? '',
+    visibilite: evenement?.visibilite ?? 'boutique',
     // Un admin n'est rattaché à aucune boutique : il doit désigner celle dont
-    // l'agenda accueille l'événement.
-    boutique_id: evenement?.boutique_id ?? boutiqueParDefaut ?? boutiques[0]?.id ?? '',
+    // l'agenda accueille l'événement. Un vendeur, lui, est toujours ramené à la
+    // sienne — la liste des boutiques est triée par nom, s'en servir comme
+    // valeur par défaut lui ferait proposer la boutique d'un autre.
+    boutique_id: evenement?.boutique_id
+      ?? (estAdmin ? (boutiqueParDefaut ?? boutiques[0]?.id ?? '') : utilisateur.boutique_id),
   });
+  // Seul l'auteur peut changer la visibilité d'un événement existant.
+  const peutChangerVisibilite = !edition || evenement.cree_par === utilisateur.id;
   const [erreur, setErreur] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const maj = (champ) => (e) => setForm({ ...form, [champ]: e.target.value });
@@ -35,6 +43,7 @@ function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnre
       heure: form.heure || null,
       note: form.note || null,
     };
+    if (peutChangerVisibilite) donnees.visibilite = form.visibilite;
     try {
       if (edition) await api.majEvenement(evenement.id, donnees);
       else await api.creerEvenement({ ...donnees, boutique_id: Number(form.boutique_id) });
@@ -58,6 +67,16 @@ function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnre
           </Champ>
           <Champ label="Heure" aide="Facultatif, format HH:MM.">
             <input type="time" value={form.heure} onChange={maj('heure')} />
+          </Champ>
+          <Champ
+            label="Visibilité *"
+            aide={peutChangerVisibilite
+              ? AIDE_VISIBILITE[form.visibilite]
+              : 'Seul l’auteur peut changer la visibilité.'}
+          >
+            <select value={form.visibilite} onChange={maj('visibilite')} disabled={!peutChangerVisibilite}>
+              {Object.entries(LIBELLE_VISIBILITE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
           </Champ>
           {estAdmin && !edition && (
             <Champ label="Boutique *">
@@ -85,6 +104,7 @@ export default function EvenementsPage() {
   const { estAdmin } = useAuth();
   const { boutiques } = useReferentiel();
   const [boutiqueId, setBoutiqueId] = useState('');
+  const [visibilite, setVisibilite] = useState('');
   const [aVenir, setAVenir] = useState(true);
   const [evenements, setEvenements] = useState(null);
   const [erreur, setErreur] = useState(null);
@@ -92,7 +112,7 @@ export default function EvenementsPage() {
 
   const charger = useCallback(async () => {
     try {
-      const params = {};
+      const params = { visibilite };
       if (estAdmin && boutiqueId) params.boutique_id = boutiqueId;
       if (aVenir) params.du = dateDuJour();
       const { evenements: liste } = await api.evenements(params);
@@ -100,7 +120,7 @@ export default function EvenementsPage() {
     } catch (e) {
       setErreur(e.message);
     }
-  }, [estAdmin, boutiqueId, aVenir]);
+  }, [estAdmin, boutiqueId, aVenir, visibilite]);
 
   useEffect(() => { charger(); }, [charger]);
 
@@ -136,6 +156,14 @@ export default function EvenementsPage() {
               <option value="tous">Tout l’historique</option>
             </select>
           </label>
+          <label className="filtre">
+            <span>Visibilité</span>
+            <select value={visibilite} onChange={(e) => setVisibilite(e.target.value)}>
+              <option value="">Toutes</option>
+              {Object.entries(LIBELLE_VISIBILITE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+
           {estAdmin && (
             <label className="filtre">
               <span>Boutique</span>
@@ -161,6 +189,7 @@ export default function EvenementsPage() {
               <tr>
                 <th>Date</th>
                 <th>Titre</th>
+                <th>Visibilité</th>
                 <th>Note</th>
                 {estAdmin && <th>Boutique</th>}
                 <th>Créé par</th>
@@ -184,14 +213,21 @@ export default function EvenementsPage() {
                       </div>
                     )}
                   </td>
+                  <td>
+                    <Badge ton={`visibilite-${e.visibilite}`}>{LIBELLE_VISIBILITE[e.visibilite]}</Badge>
+                  </td>
                   <td className="cellule__secondaire">{e.note ?? '—'}</td>
                   {estAdmin && <td>{e.boutique_nom}</td>}
                   <td className="cellule__secondaire">{e.cree_par_nom ?? '—'}</td>
                   <td className="table__actions">
-                    <div className="actions-ligne">
-                      <Bouton taille="petit" onClick={() => setModale(e)}>Modifier</Bouton>
-                      <Bouton variante="fantome" taille="petit" onClick={() => supprimer(e)}>Supprimer</Bouton>
-                    </div>
+                    {e.modifiable ? (
+                      <div className="actions-ligne">
+                        <Bouton taille="petit" onClick={() => setModale(e)}>Modifier</Bouton>
+                        <Bouton variante="fantome" taille="petit" onClick={() => supprimer(e)}>Supprimer</Bouton>
+                      </div>
+                    ) : (
+                      <span className="cellule__secondaire">Lecture seule</span>
+                    )}
                   </td>
                 </tr>
               ))}

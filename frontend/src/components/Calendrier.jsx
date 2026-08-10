@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bouton } from './ui.jsx';
-import { LIBELLE_TYPE_RAPPEL, TON_TYPE_RAPPEL, formatNomClient, titreRappel } from '../lib/format.js';
+import {
+  LIBELLE_TYPE_RAPPEL, LIBELLE_VISIBILITE, TON_TYPE_RAPPEL, formatNomClient, titreRappel,
+} from '../lib/format.js';
 
 const JOURS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
@@ -127,7 +129,9 @@ export default function Calendrier({ donnees, mois, onChangerMois, aujourdhui })
                   {e.genre === 'evenement' ? (
                     <span>
                       <strong>{e.heure ? `${e.heure} · ` : ''}{e.titre}</strong>
-                      <span className="cellule__secondaire"> {e.boutique_nom}</span>
+                      <span className="cellule__secondaire">
+                        {' '}{e.boutique_nom} · {LIBELLE_VISIBILITE[e.visibilite] ?? '—'}
+                      </span>
                     </span>
                   ) : (
                     <span>
