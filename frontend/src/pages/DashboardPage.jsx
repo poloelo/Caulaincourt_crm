@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useReferentiel } from '../lib/ReferentielContext.jsx';
-import { Alerte, Carte, Chargement, Vide } from '../components/ui.jsx';
-import { echeanceLisible, formatDate, formatNomClient, formatPrix } from '../lib/format.js';
+import { Alerte, Bouton, Carte, Chargement, Vide } from '../components/ui.jsx';
+import Calendrier from '../components/Calendrier.jsx';
+import NotesBoutique from '../components/NotesBoutique.jsx';
+import {
+  TON_TYPE_RAPPEL, echeanceLisible, formatDate, formatNomClient, formatPrix, titreRappel,
+} from '../lib/format.js';
 
 function Tuile({ valeur, libelle, ton = 'neutre', lien }) {
   const contenu = (
@@ -33,26 +37,124 @@ function Histogramme({ donnees }) {
   );
 }
 
+/** To-do « relances du jour » : échéances dues ou en retard, actionnables sur place. */
+function RelancesDuJour({ relances, aujourdhui, portee, onAction, enCours }) {
+  if (relances.length === 0) {
+    return <Vide titre="Rien à relancer aujourd’hui">Les échéances à venir sont dans le calendrier.</Vide>;
+  }
+
+  return (
+    <ul className="todo">
+      {relances.map((r) => {
+        const echeance = echeanceLisible(r.date_echeance, aujourdhui);
+        return (
+          <li key={r.id} className={`todo__ligne todo__ligne--${echeance.niveau}`}>
+            <div className="todo__info">
+              <span className="todo__titre">
+                <span className={`pastille pastille--${TON_TYPE_RAPPEL[r.type] ?? 'libre'}`} />
+                {r.client_vip === 1 && <span className="etoile-vip" title="Client VIP">⭐</span>}
+                <Link to={`/clients/${r.client_id}`} className="lien-table">{formatNomClient(r)}</Link>
+              </span>
+              <span className="todo__detail">
+                {titreRappel(r)}
+                {r.modele_libelle ? ` · ${r.modele_libelle}` : ''}
+                {r.client_telephone ? ` · ${r.client_telephone}` : ''}
+                {portee.globale ? ` · ${r.boutique_assignee_nom}` : ''}
+                {r.nb_reports > 0 ? ` · reporté ×${r.nb_reports}` : ''}
+              </span>
+              <span className={`etiquette etiquette--${echeance.niveau}`}>
+                {echeance.texte} — {formatDate(r.date_echeance)}
+              </span>
+            </div>
+            <div className="actions-ligne">
+              <Bouton
+                variante="primaire" taille="petit" disabled={enCours === r.id}
+                onClick={() => onAction(r, { statut: 'traite' })}
+              >
+                Traité
+              </Bouton>
+              <Bouton
+                taille="petit" disabled={enCours === r.id}
+                onClick={() => onAction(r, { reporter: 7 })}
+              >
+                +7 j
+              </Bouton>
+              <Bouton
+                variante="fantome" taille="petit" disabled={enCours === r.id}
+                onClick={() => onAction(r, { statut: 'ignore' })}
+              >
+                Ignorer
+              </Bouton>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default function DashboardPage() {
   const { estAdmin, utilisateur } = useAuth();
   const { boutiques } = useReferentiel();
   const [portee, setPortee] = useState('');
   const [donnees, setDonnees] = useState(null);
+  const [mois, setMois] = useState(() => new Date().toISOString().slice(0, 7));
+  const [calendrier, setCalendrier] = useState(null);
   const [erreur, setErreur] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [enCours, setEnCours] = useState(null);
 
-  useEffect(() => {
-    let annule = false;
-    setDonnees(null);
-    api.dashboard(estAdmin && portee ? { boutique_id: portee } : {})
-      .then((d) => { if (!annule) setDonnees(d); })
-      .catch((e) => { if (!annule) setErreur(e.message); });
-    return () => { annule = true; };
-  }, [estAdmin, portee]);
+  const parametres = useCallback(
+    () => (estAdmin && portee ? { boutique_id: portee } : {}),
+    [estAdmin, portee],
+  );
 
-  if (erreur) return <Alerte>{erreur}</Alerte>;
+  const chargerDashboard = useCallback(async () => {
+    try {
+      setDonnees(await api.dashboard(parametres()));
+    } catch (e) {
+      setErreur(e.message);
+    }
+  }, [parametres]);
+
+  const chargerCalendrier = useCallback(async () => {
+    try {
+      setCalendrier(await api.calendrier({ ...parametres(), mois }));
+    } catch (e) {
+      setErreur(e.message);
+    }
+  }, [parametres, mois]);
+
+  useEffect(() => { chargerDashboard(); }, [chargerDashboard]);
+  useEffect(() => { chargerCalendrier(); }, [chargerCalendrier]);
+
+  const traiterRelance = async (rappel, action) => {
+    setEnCours(rappel.id);
+    setErreur(null);
+    try {
+      if (action.reporter) {
+        await api.reporterRappel(rappel.id, { jours: action.reporter });
+      } else {
+        const { rappel_suivant: suivant } = await api.majRappel(rappel.id, { statut: action.statut });
+        if (suivant) {
+          setMessage(`Relance annuelle reconduite au ${formatDate(suivant.date_echeance)}.`);
+        }
+      }
+      await Promise.all([chargerDashboard(), chargerCalendrier()]);
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setEnCours(null);
+    }
+  };
+
+  if (erreur && !donnees) return <Alerte>{erreur}</Alerte>;
   if (!donnees) return <Chargement />;
 
   const { rappels, volumes } = donnees;
+  const boutiqueNotes = estAdmin
+    ? (portee ? Number(portee) : null)
+    : utilisateur.boutique_id;
 
   return (
     <div className="page">
@@ -64,7 +166,7 @@ export default function DashboardPage() {
               ? 'Vue consolidée — toutes boutiques'
               : donnees.portee.boutique_nom ?? utilisateur.boutique_nom}
             {' · '}
-            Relance soin à {donnees.delai_relance_mois} mois
+            Soin à {donnees.delai_relance_mois} mois · fournisseur à {donnees.delai_fournisseur_mois} mois
           </p>
         </div>
 
@@ -79,49 +181,52 @@ export default function DashboardPage() {
         )}
       </div>
 
+      <Alerte onFermer={() => setErreur(null)}>{erreur}</Alerte>
+      <Alerte ton="succes" onFermer={() => setMessage(null)}>{message}</Alerte>
+
       <div className="tuiles">
         <Tuile valeur={rappels.en_retard} libelle="Rappels en retard" ton="retard" lien="/rappels" />
         <Tuile valeur={rappels.aujourdhui} libelle="Échéances du jour" ton="aujourdhui" lien="/rappels" />
-        <Tuile valeur={rappels.a_venir} libelle="Rappels à venir" ton="a_venir" lien="/rappels" />
         <Tuile valeur={volumes.clients} libelle="Clients" lien="/clients" />
+        <Tuile valeur={volumes.vip} libelle="Clients VIP" ton="vip" lien="/clients" />
         <Tuile valeur={volumes.paires} libelle="Paires suivies" />
-        <Tuile valeur={volumes.soins} libelle="Soins réalisés" />
+        <Tuile
+          valeur={donnees.alertes_stock}
+          libelle="Alertes stock"
+          ton={donnees.alertes_stock > 0 ? 'retard' : 'neutre'}
+          lien="/stock"
+        />
       </div>
 
       <div className="grille grille--2">
         <Carte
-          titre="À traiter en priorité"
+          titre={`Relances du jour (${donnees.relances_du_jour.length})`}
           action={<Link className="lien-action" to="/rappels">Voir la file complète →</Link>}
         >
-          {donnees.rappels_urgents.length === 0 ? (
-            <Vide titre="Rien à relancer">Aucun rappel ouvert sur ce périmètre.</Vide>
-          ) : (
-            <ul className="liste-rappels">
-              {donnees.rappels_urgents.map((r) => {
-                const echeance = echeanceLisible(r.date_echeance, donnees.aujourdhui);
-                return (
-                  <li key={r.id} className="liste-rappels__ligne">
-                    <div>
-                      <Link to={`/clients/${r.client_id}`} className="liste-rappels__client">
-                        {formatNomClient(r)}
-                      </Link>
-                      <span className="liste-rappels__detail">
-                        {r.modele_libelle ?? 'Sans paire'}
-                        {r.client_telephone ? ` · ${r.client_telephone}` : ''}
-                        {donnees.portee.globale ? ` · ${r.boutique_assignee_nom}` : ''}
-                      </span>
-                    </div>
-                    <div className={`echeance echeance--${echeance.niveau}`}>
-                      <strong>{echeance.texte}</strong>
-                      <span>{formatDate(r.date_echeance)}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <RelancesDuJour
+            relances={donnees.relances_du_jour}
+            aujourdhui={donnees.aujourdhui}
+            portee={donnees.portee}
+            onAction={traiterRelance}
+            enCours={enCours}
+          />
         </Carte>
 
+        <Carte titre="Calendrier">
+          {calendrier
+            ? (
+              <Calendrier
+                donnees={calendrier}
+                mois={mois}
+                onChangerMois={setMois}
+                aujourdhui={donnees.aujourdhui}
+              />
+            )
+            : <Chargement />}
+        </Carte>
+      </div>
+
+      <div className="grille grille--2">
         <Carte titre="Paires vendues (12 derniers mois)">
           <Histogramme donnees={donnees.ventes_par_mois} />
           <div className="repartition">
@@ -133,6 +238,20 @@ export default function DashboardPage() {
             ))}
           </div>
         </Carte>
+
+        {boutiqueNotes ? (
+          <NotesBoutique
+            boutiqueId={estAdmin ? boutiqueNotes : null}
+            boutiqueNom={donnees.portee.boutique_nom ?? utilisateur.boutique_nom}
+          />
+        ) : (
+          <Carte titre="Notes de la boutique">
+            <Vide titre="Choisissez une boutique">
+              Les notes sont propres à chaque point de vente : sélectionnez une boutique
+              en haut de page pour la consulter.
+            </Vide>
+          </Carte>
+        )}
       </div>
 
       {donnees.par_boutique && (
@@ -143,6 +262,7 @@ export default function DashboardPage() {
                 <tr>
                   <th>Boutique</th>
                   <th>Clients</th>
+                  <th>Dont VIP</th>
                   <th>Paires</th>
                   <th>Soins</th>
                   <th>Rappels ouverts</th>
@@ -152,8 +272,13 @@ export default function DashboardPage() {
               <tbody>
                 {donnees.par_boutique.map((b) => (
                   <tr key={b.id}>
-                    <td><button type="button" className="lien-table" onClick={() => setPortee(String(b.id))}>{b.nom}</button></td>
+                    <td>
+                      <button type="button" className="lien-table" onClick={() => setPortee(String(b.id))}>
+                        {b.nom}
+                      </button>
+                    </td>
                     <td>{b.clients}</td>
+                    <td>{b.vip}</td>
                     <td>{b.paires}</td>
                     <td>{b.soins}</td>
                     <td>{b.rappels_ouverts}</td>

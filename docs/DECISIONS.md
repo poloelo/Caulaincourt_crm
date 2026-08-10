@@ -1,8 +1,13 @@
 # Décisions produit
 
-Quatre arbitrages ont été tranchés avant l'implémentation. Ils sont consignés
-ici avec leurs conséquences et le chemin de retour, parce que ce sont les points
-les plus susceptibles de bouger après un premier usage en boutique.
+Les arbitrages structurants sont consignés ici avec leurs conséquences et le
+chemin de retour, parce que ce sont les points les plus susceptibles de bouger
+après un premier usage en boutique.
+
+Les décisions #1 à #4 ont été validées avant l'implémentation du MVP. Les
+décisions #5, #6 et #9 sont des **hypothèses** : les questions ont été posées
+mais pas tranchées, l'option par défaut a été appliquée et reste facile à
+changer — chaque section dit comment.
 
 ---
 
@@ -118,3 +123,153 @@ consulter la fiche d'un client rattaché ailleurs, sans pouvoir la modifier.
 **Pour durcir.** Remplacer le sélecteur de périmètre par une portée fixe dans
 `ClientsPage` et retirer la branche `portee === 'toutes'` de
 `GET /api/clients` suffit à revenir à un cloisonnement strict.
+
+---
+
+## #5 — Dates des relances de collection : deux dates fixes, configurables
+
+**Statut : hypothèse.** La question a été posée mais pas tranchée ; ce choix est
+appliqué par défaut et se change en deux clics.
+
+**Décision.** Les relances « collection hiver » et « collection été » des
+clients VIP tombent le **1er septembre** et le **1er mars**, identiques pour
+tous les VIP. Les deux dates sont stockées dans la table `parametre`
+(`collection_hiver_jour`, `collection_ete_jour`, au format `MM-JJ`) et se
+modifient depuis l'écran Paramètres.
+
+**Pourquoi ces dates.** Environ un mois avant la mise en vente : l'équipe a le
+temps d'appeler avant que la collection n'arrive, et le rappel ne se noie pas
+dans le rush de sortie.
+
+**Conséquences.**
+
+- Tous les VIP d'une boutique remontent le même jour dans la file. Pour une
+  quarantaine de clients c'est gérable ; au-delà, il faudra étaler.
+- Changer une date ne redate pas les rappels déjà ouverts — même principe que
+  les délais de relance (#1). La nouvelle date s'applique aux rappels créés
+  ensuite, y compris à la reconduction annuelle du rappel en cours.
+
+**Pour étaler la charge.** `jourMoisVip()` (`src/services/rappels.js`) est le
+seul point à modifier : renvoyer une date décalée selon l'identifiant ou
+l'anniversaire du client au lieu du paramètre global.
+
+---
+
+## #6 — Rappels VIP annuels : reconduits à la clôture
+
+**Statut : hypothèse**, comme #5.
+
+**Décision.** Un rappel annuel (anniversaire, collection hiver, collection été)
+est reconduit pour l'année suivante **au moment où il est clôturé**, qu'il soit
+traité ou ignoré. Pas de tâche de fond, pas de recalcul à l'ouverture du
+dashboard.
+
+**Pourquoi.** C'est le mécanisme le plus simple qui tienne l'invariant « un VIP
+a toujours une prochaine échéance ». Il ne demande aucun ordonnanceur, et
+chaque année laisse sa propre ligne dans l'historique du client — on voit qu'un
+VIP a été appelé pour son anniversaire en 2026 et pas en 2027.
+
+**Conséquences et garde-fous.**
+
+- La prochaine occurrence est calculée **strictement après l'échéance close**,
+  pas après la date du jour : traiter un rappel avec trois semaines de retard
+  donne quand même la bonne date l'année suivante.
+- Un index unique partiel garantit **un seul rappel annuel ouvert par client et
+  par type**. Basculer VIP → non VIP → VIP n'empile pas les rappels.
+- Retirer le statut VIP **supprime** les rappels annuels encore ouverts et
+  générés automatiquement (sinon ils se reconduiraient indéfiniment). Les
+  rappels VIP déjà traités restent dans l'historique.
+- Clôturer un rappel annuel d'un client qui n'est plus VIP ne reconduit rien.
+- Un VIP sans date d'anniversaire n'a que les deux rappels de collection ; le
+  troisième est créé automatiquement à la première édition qui renseigne la
+  date.
+
+**Angle mort assumé.** Si personne ne clôture un rappel annuel, il reste
+simplement en retard dans la file — il ne se dédouble pas, mais il ne se
+reprogramme pas non plus. C'est le comportement voulu : un rappel non traité
+doit rester visible, pas disparaître au profit du suivant.
+
+**Pour ajouter un rattrapage.** Appeler `genererRappelsVip()` sur les clients
+VIP au chargement du dashboard couvrirait les rappels supprimés à la main. La
+fonction est déjà idempotente ; il n'y a qu'à l'appeler.
+
+---
+
+## #7 — « Couleur » remplacée par « forme », sans perdre l'historique
+
+**Décision.** Le champ **couleur** disparaît du formulaire de commande, au
+profit d'un champ **forme** (le *last*) en liste déroulante, alimenté par
+`collection_taxonomie` et filtré par la collection du modèle choisi.
+
+**Ce qui a été fait de la donnée existante.** La colonne `paire.couleur` est
+**conservée**. Les 15 paires du jeu de démonstration — et toutes celles saisies
+avant cette évolution — la portent, et une migration qui la supprimerait
+détruirait cette information sans rien apporter. Elle n'est plus saisie ni
+proposée, mais elle reste affichée dans la fiche client quand elle existe, en
+fin de ligne d'attributs.
+
+Le référentiel `ref_valeur` d'axe `couleur` reste en base pour la même raison ;
+il n'est simplement plus servi à un formulaire.
+
+**Pourquoi la forme n'était pas déjà là.** `ARCHITECTURE.md` l'annonçait comme
+évolution prévue : la taxonomie était seedée depuis le catalogue JSON mais rien
+ne reliait un modèle à sa forme. Le choix reste donc à la main du vendeur, qui
+sélectionne la forme parmi celles de la collection.
+
+---
+
+## #8 — Une table `commande` plutôt qu'un simple endpoint multi-paires
+
+**Décision.** Les ventes de plusieurs paires passent par une table `commande`
+(client, boutique, date d'achat, référence Shopify, notes) et
+`POST /api/commandes`, qui crée la commande, ses paires et leurs rappels dans
+**une seule transaction**. `paire.commande_id` est nullable.
+
+**Pourquoi la table plutôt que l'endpoint seul.** L'alternative — un endpoint
+qui accepte un tableau de paires sans rien matérialiser — laissait la commande
+sans identité : impossible d'afficher « commande du 12/03, 3 paires » autrement
+qu'en regroupant sur (client, date), ce qui est un regroupement fragile. Or la
+`reference_shopify` appartient conceptuellement au bon de commande, pas à la
+paire : c'est exactement l'entité qui manquait. Le jour où l'import Shopify
+arrivera, une commande Shopify correspondra à une ligne de `commande`.
+
+**Conséquences.**
+
+- La paire reste l'unité suivie dans le temps : c'est elle qui porte les soins
+  et les rappels. La commande ne fait que regrouper.
+- `POST /api/paires` continue d'exister pour l'ajout d'une paire isolée, et
+  reste le chemin utilisé par les tests et les intégrations éventuelles.
+- Les paires antérieures à cette migration ont `commande_id = NULL` et
+  s'affichent normalement.
+- Toutes les paires d'une commande partagent date d'achat et référence : c'est
+  le sens même du regroupement, mais cela veut dire qu'on ne peut pas mêler
+  deux dates dans une commande. C'est voulu.
+
+---
+
+## #9 — MTO : rappel fournisseur au lieu du rappel de soin
+
+**Statut : hypothèse** sur le point de départ du délai (question posée, non
+tranchée).
+
+**Décision.** Une paire cochée **MTO** ne déclenche **pas** de rappel de soin
+mais un rappel de type `fournisseur`, calculé à partir de la **date de
+commande**, avec une **règle de délai qui lui est propre** (3 mois par défaut),
+réglable indépendamment du délai de soin dans l'écran Paramètres.
+
+**Pourquoi pas de rappel de soin.** Une paire MTO n'est pas encore au pied du
+client : programmer un entretien à 3 mois de la commande n'a aucun sens tant
+que la paire n'est pas livrée. Le rappel de soin sera créé à la main — ou, plus
+tard, par une réception de commande qui reste à modéliser.
+
+**Pourquoi une règle séparée.** Un délai fournisseur suit les contraintes de
+l'atelier, un délai de soin suit l'usure du cuir. Les faire bouger ensemble
+aurait garanti que l'un des deux soit toujours faux. La table `regle_relance`
+porte donc une colonne `domaine` (`soin` | `fournisseur`), et la résolution
+hiérarchique (patine > collection > global) fonctionne dans chaque domaine.
+
+**Ce qui reste ouvert.** Si le fournisseur annonce un délai différent à chaque
+commande, un champ « livraison prévue » sur la paire MTO serait plus juste
+qu'une règle globale. C'était la troisième option de la question posée ; elle
+demande un champ de saisie de plus, et se branche sur le même mécanisme
+(`genererRappelPaire` n'aurait qu'à préférer cette date à `date_achat + délai`).

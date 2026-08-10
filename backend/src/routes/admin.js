@@ -7,8 +7,12 @@ import {
   valeurParmi,
 } from '../utils/validation.js';
 import { exigerRole, estAdmin } from '../middleware/auth.js';
+import { lireParametres, ecrireParametre } from '../services/parametres.js';
+import { estJourMois } from '../utils/dates.js';
 
 const router = Router();
+
+const DOMAINES_RELANCE = ['soin', 'fournisseur'];
 
 // --- Boutiques --------------------------------------------------------------
 // Lecture ouverte à tous (les listes déroulantes en ont besoin), écriture admin.
@@ -154,27 +158,66 @@ router.get('/regles-relance', asyncHandler(async (_req, res) => {
   res.json({
     regles: getDb().prepare(`
       SELECT * FROM regle_relance
-       ORDER BY CASE scope_type WHEN 'patine' THEN 1 WHEN 'collection' THEN 2 ELSE 3 END, scope_valeur
+       ORDER BY domaine,
+                CASE scope_type WHEN 'patine' THEN 1 WHEN 'collection' THEN 2 ELSE 3 END,
+                scope_valeur
     `).all(),
   });
 }));
 
 /**
- * PUT /api/admin/regles-relance/global — modifie le délai unique du MVP.
+ * PUT /api/admin/regles-relance/global — modifie le délai global d'un domaine
+ * (`soin` par défaut, ou `fournisseur` pour le suivi des commandes MTO).
+ *
  * Ne recalcule pas les rappels déjà ouverts : ils ont été créés avec le délai
  * en vigueur au moment de la vente, les redater après coup fausserait le suivi.
  * Le nouveau délai s'applique aux paires enregistrées ensuite.
  */
 router.put('/regles-relance/global', exigerRole('admin'), asyncHandler(async (req, res) => {
   const delai = entierObligatoire(req.body?.delai_mois, 'delai_mois', { min: 1, max: 120 });
+  const domaine = valeurParmi(req.body?.domaine, 'domaine', DOMAINES_RELANCE,
+    { obligatoire: false, defaut: 'soin' });
+
   const db = getDb();
   db.prepare(`
-    INSERT INTO regle_relance (scope_type, scope_valeur, delai_mois)
-    VALUES ('global', NULL, @delai)
-    ON CONFLICT(scope_type, IFNULL(scope_valeur, ''))
+    INSERT INTO regle_relance (domaine, scope_type, scope_valeur, delai_mois)
+    VALUES (@domaine, 'global', NULL, @delai)
+    ON CONFLICT(domaine, scope_type, IFNULL(scope_valeur, ''))
       DO UPDATE SET delai_mois = @delai, actif = 1, updated_at = datetime('now')
-  `).run({ delai });
-  res.json({ regle: db.prepare("SELECT * FROM regle_relance WHERE scope_type = 'global'").get() });
+  `).run({ delai, domaine });
+
+  res.json({
+    regle: db.prepare(
+      "SELECT * FROM regle_relance WHERE domaine = ? AND scope_type = 'global'",
+    ).get(domaine),
+  });
+}));
+
+// --- Paramètres généraux ----------------------------------------------------
+
+router.get('/parametres', asyncHandler(async (_req, res) => {
+  res.json({ parametres: lireParametres() });
+}));
+
+/**
+ * PUT /api/admin/parametres — dates des relances de collection des VIP.
+ * Les rappels annuels déjà ouverts ne sont pas redatés, comme pour les délais
+ * de relance : la nouvelle date s'appliquera à la reconduction suivante.
+ */
+router.put('/parametres', exigerRole('admin'), asyncHandler(async (req, res) => {
+  const modifiables = ['collection_hiver_jour', 'collection_ete_jour'];
+  const aEcrire = modifiables.filter((cle) => cle in (req.body ?? {}));
+  if (aEcrire.length === 0) throw ApiError.badRequest('Aucun paramètre modifiable fourni.');
+
+  for (const cle of aEcrire) {
+    const valeur = texteObligatoire(req.body[cle], cle, { max: 5 });
+    if (!estJourMois(valeur)) {
+      throw ApiError.badRequest(`Le paramètre "${cle}" doit être une date au format MM-JJ.`);
+    }
+    ecrireParametre(cle, valeur);
+  }
+
+  res.json({ parametres: lireParametres() });
 }));
 
 export default router;

@@ -3,13 +3,16 @@ import { getDb } from '../db/index.js';
 import { ApiError, asyncHandler } from '../utils/erreurs.js';
 import {
   texteObligatoire, texteOptionnel, emailOptionnel, entierObligatoire, entierOptionnel,
+  dateOptionnelle,
 } from '../utils/validation.js';
 import { estAdmin, boutiqueDePortee } from '../middleware/auth.js';
+import { genererRappelsVip, annulerRappelsVip } from '../services/rappels.js';
 
 const router = Router();
 
 const CHAMPS_CLIENT = `
   c.id, c.nom, c.prenom, c.email, c.telephone, c.notes,
+  c.date_anniversaire, c.vip,
   c.boutique_referente_id, b.nom AS boutique_referente_nom,
   c.created_at, c.updated_at
 `;
@@ -36,13 +39,16 @@ function verifierEcritureClient(req, client) {
   }
 }
 
-// GET /api/clients — liste + recherche (nom, prénom, email, téléphone)
+// GET /api/clients — liste, recherche et filtres (VIP, modèle acheté, forme)
 router.get('/', asyncHandler(async (req, res) => {
   const db = getDb();
   const recherche = texteOptionnel(req.query.q, 'q', { max: 100 });
   const portee = req.query.portee === 'toutes' ? 'toutes' : 'ma_boutique';
   const limite = entierOptionnel(req.query.limite, 'limite', { min: 1, max: 200 }) ?? 50;
   const offset = entierOptionnel(req.query.offset, 'offset', { min: 0, max: 100_000 }) ?? 0;
+  const modele = texteOptionnel(req.query.modele, 'modele', { max: 200 });
+  const forme = texteOptionnel(req.query.forme, 'forme', { max: 80 });
+  const vip = req.query.vip === undefined || req.query.vip === '' ? null : req.query.vip === 'true';
 
   // Portée : admin => filtre facultatif ; vendeur => sa boutique, sauf
   // recherche explicitement globale (lecture seule).
@@ -69,6 +75,24 @@ router.get('/', asyncHandler(async (req, res) => {
     params.like = `%${recherche}%`;
     params.like_tel = `%${recherche.replace(/[\s.-]/g, '')}%`;
   }
+  if (vip !== null) {
+    conditions.push('c.vip = @vip');
+    params.vip = vip ? 1 : 0;
+  }
+  // Filtres portant sur les paires du client : EXISTS plutôt qu'une jointure,
+  // pour ne pas dupliquer un client qui possède plusieurs paires du modèle.
+  if (modele) {
+    conditions.push(`EXISTS (SELECT 1 FROM paire p
+                              WHERE p.client_id = c.id
+                                AND p.modele_libelle LIKE @like_modele COLLATE NOCASE)`);
+    params.like_modele = `%${modele}%`;
+  }
+  if (forme) {
+    conditions.push(`EXISTS (SELECT 1 FROM paire p
+                              WHERE p.client_id = c.id
+                                AND p.forme = @forme COLLATE NOCASE)`);
+    params.forme = forme;
+  }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const lignes = db.prepare(`
@@ -78,7 +102,7 @@ router.get('/', asyncHandler(async (req, res) => {
              WHERE r.client_id = c.id AND r.statut = 'a_traiter')  AS nb_rappels_ouverts
       FROM client c JOIN boutique b ON b.id = c.boutique_referente_id
       ${where}
-     ORDER BY c.nom COLLATE NOCASE, c.prenom COLLATE NOCASE
+     ORDER BY c.vip DESC, c.nom COLLATE NOCASE, c.prenom COLLATE NOCASE
      LIMIT @limite OFFSET @offset
   `).all({ ...params, limite, offset });
 
@@ -89,7 +113,7 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json({ clients: lignes, total, limite, offset });
 }));
 
-// GET /api/clients/:id — fiche complète : paires, soins, rappels
+// GET /api/clients/:id — fiche complète : commandes, paires, soins, rappels
 router.get('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
   const client = getClientOuErreur(entierObligatoire(req.params.id, 'id'));
@@ -101,6 +125,14 @@ router.get('/:id', asyncHandler(async (req, res) => {
       FROM paire p JOIN boutique b ON b.id = p.boutique_vente_id
      WHERE p.client_id = ?
      ORDER BY p.date_achat DESC, p.id DESC
+  `).all(client.id);
+
+  const commandes = db.prepare(`
+    SELECT co.*, b.nom AS boutique_vente_nom,
+           (SELECT COUNT(*) FROM paire p WHERE p.commande_id = co.id) AS nb_paires
+      FROM commande co JOIN boutique b ON b.id = co.boutique_vente_id
+     WHERE co.client_id = ?
+     ORDER BY co.date_achat DESC, co.id DESC
   `).all(client.id);
 
   const soins = db.prepare(`
@@ -125,6 +157,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
   res.json({
     client,
+    commandes,
     paires,
     soins,
     rappels,
@@ -134,13 +167,15 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
 // POST /api/clients
 router.post('/', asyncHandler(async (req, res) => {
+  const db = getDb();
   const boutiqueId = estAdmin(req)
     ? entierObligatoire(req.body?.boutique_referente_id ?? req.utilisateur.boutique_id,
       'boutique_referente_id')
     : req.utilisateur.boutique_id;
 
-  const existe = getDb().prepare('SELECT 1 FROM boutique WHERE id = ?').get(boutiqueId);
-  if (!existe) throw ApiError.badRequest('Boutique référente inconnue.');
+  if (!db.prepare('SELECT 1 FROM boutique WHERE id = ?').get(boutiqueId)) {
+    throw ApiError.badRequest('Boutique référente inconnue.');
+  }
 
   const donnees = {
     nom: texteObligatoire(req.body?.nom, 'nom', { max: 120 }),
@@ -148,19 +183,29 @@ router.post('/', asyncHandler(async (req, res) => {
     email: emailOptionnel(req.body?.email),
     telephone: texteOptionnel(req.body?.telephone, 'telephone', { max: 40 }),
     notes: texteOptionnel(req.body?.notes, 'notes'),
+    date_anniversaire: dateOptionnelle(req.body?.date_anniversaire, 'date_anniversaire'),
+    vip: req.body?.vip ? 1 : 0,
     boutique_id: boutiqueId,
   };
 
-  const info = getDb().prepare(`
-    INSERT INTO client (nom, prenom, email, telephone, notes, boutique_referente_id)
-    VALUES (@nom, @prenom, @email, @telephone, @notes, @boutique_id)
-  `).run(donnees);
+  // Client et rappels VIP dans la même transaction : un client marqué VIP à la
+  // création n'existe jamais sans ses relances annuelles.
+  const { clientId, rappelsVip } = db.transaction(() => {
+    const info = db.prepare(`
+      INSERT INTO client (nom, prenom, email, telephone, notes, date_anniversaire, vip,
+                          boutique_referente_id)
+      VALUES (@nom, @prenom, @email, @telephone, @notes, @date_anniversaire, @vip, @boutique_id)
+    `).run(donnees);
+    const cree = getClientOuErreur(info.lastInsertRowid);
+    return { clientId: cree.id, rappelsVip: genererRappelsVip(cree).crees };
+  })();
 
-  res.status(201).json({ client: getClientOuErreur(info.lastInsertRowid) });
+  res.status(201).json({ client: getClientOuErreur(clientId), rappels_vip: rappelsVip });
 }));
 
 // PATCH /api/clients/:id
 router.patch('/:id', asyncHandler(async (req, res) => {
+  const db = getDb();
   const client = getClientOuErreur(entierObligatoire(req.params.id, 'id'));
   verifierEcritureClient(req, client);
 
@@ -170,6 +215,10 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if ('email' in req.body) maj.email = emailOptionnel(req.body.email);
   if ('telephone' in req.body) maj.telephone = texteOptionnel(req.body.telephone, 'telephone', { max: 40 });
   if ('notes' in req.body) maj.notes = texteOptionnel(req.body.notes, 'notes');
+  if ('date_anniversaire' in req.body) {
+    maj.date_anniversaire = dateOptionnelle(req.body.date_anniversaire, 'date_anniversaire');
+  }
+  if ('vip' in req.body) maj.vip = req.body.vip ? 1 : 0;
   if ('boutique_referente_id' in req.body) {
     if (!estAdmin(req)) throw ApiError.forbidden('Seul un admin peut transférer un client.');
     maj.boutique_referente_id = entierObligatoire(req.body.boutique_referente_id, 'boutique_referente_id');
@@ -177,11 +226,28 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if (Object.keys(maj).length === 0) throw ApiError.badRequest('Aucun champ à mettre à jour.');
 
   const affectations = Object.keys(maj).map((k) => `${k} = @${k}`).join(', ');
-  getDb().prepare(`
-    UPDATE client SET ${affectations}, updated_at = datetime('now') WHERE id = @id
-  `).run({ ...maj, id: client.id });
 
-  res.json({ client: getClientOuErreur(client.id) });
+  const resultat = db.transaction(() => {
+    db.prepare(`
+      UPDATE client SET ${affectations}, updated_at = datetime('now') WHERE id = @id
+    `).run({ ...maj, id: client.id });
+
+    const apres = getClientOuErreur(client.id);
+
+    // Retrait du VIP : on annule les relances annuelles encore ouvertes.
+    if (client.vip && !apres.vip) {
+      return { rappels_vip: [], rappels_vip_annules: annulerRappelsVip(apres.id) };
+    }
+    // Passage en VIP, ou renseignement tardif de la date d'anniversaire sur un
+    // client déjà VIP : on complète les rappels manquants (l'appel est
+    // idempotent, il n'écrase rien d'existant).
+    if (apres.vip) {
+      return { rappels_vip: genererRappelsVip(apres).crees, rappels_vip_annules: 0 };
+    }
+    return { rappels_vip: [], rappels_vip_annules: 0 };
+  })();
+
+  res.json({ client: getClientOuErreur(client.id), ...resultat });
 }));
 
 // DELETE /api/clients/:id — supprime en cascade paires, soins et rappels

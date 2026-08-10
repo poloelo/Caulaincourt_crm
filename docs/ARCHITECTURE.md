@@ -81,16 +81,20 @@ lui sont assignés…). Ces règles sont couvertes par les tests d'API.
 
 ```
 boutique ─┬─< utilisateur
-          ├─< client ─┬─< paire ─┬─< soin
-          │           │          └─< rappel
-          │           └─< rappel
-          └─< soin (boutique qui a réalisé le soin)
+          ├─< client ─┬─< commande ─< paire ─┬─< soin
+          │           │                      └─< rappel
+          │           └─< rappel  (soin, fournisseur, VIP annuels, libre)
+          ├─< soin        (boutique qui a réalisé le soin)
+          ├─< evenement   (agenda / RDV)
+          ├─< stock_article
+          └─< note_boutique  (1 note par boutique)
 
 collection ─┬─< modele ─< paire
             └─< collection_taxonomie   (type / forme / construction)
 
 ref_valeur        (patines, matières, types de soin, couleurs)
-regle_relance     (délai avant rappel)
+regle_relance     (délai avant rappel, par domaine : soin | fournisseur)
+parametre         (dates des relances de collection des VIP)
 ```
 
 ### Référentiel produit
@@ -126,48 +130,117 @@ collections, collaborations) peuvent être saisies en texte libre.
 résolution des règles de relance, qui doit rester stable même si le modèle est
 recatégorisé plus tard.
 
+### Commandes
+
+Une `commande` regroupe les paires achetées ensemble : elle porte ce qui est
+commun au bon de commande (client, boutique, date d'achat, référence Shopify),
+la paire garde ses caractéristiques propres. `paire.commande_id` est nullable —
+les paires antérieures à la table, comme les ajouts isolés via
+`POST /api/paires`, n'en ont pas. Voir `DECISIONS.md` #8.
+
+`POST /api/commandes` valide **toutes** les paires avant la moindre écriture,
+puis crée commande, paires et rappels dans une seule transaction : une erreur
+sur la troisième paire ne doit pas laisser les deux premières en base.
+
 ### Rappels
 
-`rappel` est la table centrale du produit. Points structurants :
+`rappel` est la table centrale du produit. Huit types coexistent :
+
+| Type | Origine | Rattaché à | Récurrence |
+| --- | --- | --- | --- |
+| `soin` | ajout d'une paire non-MTO | paire | non |
+| `fournisseur` | ajout d'une paire MTO | paire | non |
+| `anniversaire` | passage en VIP | client | annuelle |
+| `collection_hiver` | passage en VIP | client | annuelle |
+| `collection_ete` | passage en VIP | client | annuelle |
+| `renouvellement`, `libre`, `autre` | saisie manuelle | client (± paire) | non |
+
+Points structurants :
 
 - **Statut** = `a_traiter` / `traite` / `ignore`. Le **report n'est pas un
   statut** : il décale `date_echeance` et incrémente `nb_reports`, le rappel
   restant ouvert. Un rappel reporté trois fois est un signal métier (client
   injoignable, relance mal calibrée) que le compteur rend visible.
-- **Un seul rappel « soin » ouvert par paire**, garanti par un index unique
-  partiel :
+- **Un seul rappel ouvert par paire et par type** pour les types attachés à une
+  paire, et **un seul rappel annuel ouvert par client et par type** pour les
+  relances VIP. Deux index uniques partiels tiennent ces invariants au niveau de
+  la base, y compris en cas de double soumission :
   ```sql
-  CREATE UNIQUE INDEX idx_rappel_soin_unique_ouvert ON rappel(paire_id)
-    WHERE type = 'soin' AND statut = 'a_traiter' AND paire_id IS NOT NULL;
+  CREATE UNIQUE INDEX idx_rappel_paire_unique_ouvert ON rappel(paire_id, type)
+    WHERE statut = 'a_traiter' AND paire_id IS NOT NULL
+      AND type IN ('soin', 'fournisseur');
+
+  CREATE UNIQUE INDEX idx_rappel_annuel_unique_ouvert ON rappel(client_id, type)
+    WHERE statut = 'a_traiter'
+      AND type IN ('anniversaire', 'collection_hiver', 'collection_ete');
   ```
-  L'invariant tient donc au niveau de la base, y compris en cas de double
-  soumission de formulaire. L'API vérifie en amont pour renvoyer un 409 lisible
-  plutôt qu'une erreur SQLite brute.
+  L'API vérifie en amont pour renvoyer un 409 lisible plutôt qu'une erreur
+  SQLite brute.
+- **`paire_id` est nullable** : les relances VIP et les rappels libres sont
+  rattachés au client seul.
+- **`libelle`** porte l'intitulé d'un rappel personnalisé — obligatoire côté API
+  pour le type `libre`, c'est la seule chose qui dira à l'équipe pourquoi elle
+  doit rappeler ce client.
+- **`recurrence`** (`aucune` | `annuelle`) pilote la reconduction : à la clôture
+  d'un rappel annuel, `reconduireRappelAnnuel()` crée celui de l'année suivante.
 - **`boutique_assignee_id`** est la boutique *référente du client*, pas celle
   qui a vendu la paire : c'est elle qui connaît le client et qui rappellera.
 - **`origine`** distingue les rappels générés automatiquement de ceux créés à la
   main, utile pour mesurer plus tard la pertinence de la règle de relance.
 
+Le CHECK sur `type` ne pouvant pas être élargi par `ALTER TABLE`, la migration
+002 **reconstruit** la table (créer / copier / supprimer / renommer, la
+procédure standard SQLite). Aucune table ne référence `rappel`, la
+reconstruction est donc sans effet de bord ; les données sont préservées.
+
 ### Règles de relance
 
-Le MVP n'expose qu'un délai global (voir `DECISIONS.md` #1), mais la table est
-modélisée avec un scope :
+Le MVP n'expose qu'un délai global par domaine (voir `DECISIONS.md` #1 et #9),
+mais la table est modélisée avec un scope :
 
 ```
-regle_relance(scope_type ∈ {global, collection, patine}, scope_valeur, delai_mois)
+regle_relance(domaine ∈ {soin, fournisseur},
+              scope_type ∈ {global, collection, patine}, scope_valeur, delai_mois)
 ```
 
-et `resoudreDelaiMois()` prend la règle la plus spécifique qui matche
-(patine > collection > global). Passer à « Boots = 4 mois » ne demandera
-qu'un `INSERT`, aucune migration ni changement de code.
+et `resoudreDelaiMois()` prend, dans le domaine demandé, la règle la plus
+spécifique qui matche (patine > collection > global). Passer à
+« Boots = 4 mois » ne demandera qu'un `INSERT`, aucune migration ni changement
+de code.
+
+### Paramètres
+
+`parametre` est une table clé/valeur pour les réglages qui ne méritent pas leur
+propre table : aujourd'hui les dates des relances de collection des clients VIP
+(`collection_hiver_jour`, `collection_ete_jour`, au format `MM-JJ`). Les valeurs
+sont du texte, interprétées par le code qui les lit ; `src/services/parametres.js`
+porte les valeurs par défaut, de sorte qu'une clé absente ne casse rien.
+
+### Agenda, stock et notes
+
+Trois objets simples, tous cloisonnés par boutique via le même middleware que le
+reste :
+
+- **`evenement`** — titre, date, heure facultative, note, boutique, client
+  facultatif. Alimente le calendrier du dashboard aux côtés des rappels.
+- **`stock_article`** — consommables d'atelier (teinture, crème, cirage,
+  accessoire) avec quantité et seuil d'alerte facultatif. Pas de mouvements
+  détaillés au MVP : la quantité est éditable directement, et `sous_seuil` est
+  calculé en SQL plutôt que stocké, pour ne jamais désynchroniser.
+- **`note_boutique`** — une note libre par boutique, clé primaire sur
+  `boutique_id`. Un admin doit désigner la boutique : il n'existe pas de note
+  « toutes boutiques », une note d'organisation appartient à un point de vente.
 
 ## Cycle de vie d'un rappel
 
 ```
-Ajout d'une paire
-      │  POST /api/paires  (transaction : paire + rappel)
+Nouvelle commande / ajout d'une paire
+      │  POST /api/commandes  (transaction : commande + paires + rappels)
       ▼
-[a_traiter]  échéance = date_achat + délai
+   paire MTO ? ──oui──► [fournisseur]  échéance = date_achat + délai fournisseur
+      │ non
+      ▼
+   [soin]  échéance = date_achat + délai soin
       │
       ├── POST /api/soins ─────────► [traite]  (cloture_le = date du soin)
       │                              puis, si la case est cochée dans l'UI,
@@ -176,13 +249,27 @@ Ajout d'une paire
       ├── PATCH statut=traite ─────► [traite]
       ├── PATCH statut=ignore ─────► [ignore]
       └── POST .../reporter ──────► [a_traiter] échéance décalée, nb_reports +1
+
+
+Passage d'un client en VIP
+      │  PATCH /api/clients/:id  { vip: true }
+      ▼
+[anniversaire] + [collection_hiver] + [collection_ete]   recurrence = annuelle
+      │  (anniversaire seulement si date_anniversaire est renseignée)
+      │
+      ├── clôture (traite ou ignore) ──► reconduit à l'occurrence suivante
+      │                                   strictement après l'échéance close
+      └── retrait du VIP ──────────────► les rappels annuels ouverts et
+                                          automatiques sont supprimés
 ```
 
 Le calcul d'échéance (`src/utils/dates.js`) ramène le jour au dernier jour du
 mois cible quand il n'existe pas : 31 janvier + 1 mois donne le 28 (ou 29)
-février, jamais le 2 mars. Le report d'un rappel en retard part d'aujourd'hui et
-non de l'échéance dépassée — reporter de 7 jours un rappel en retard de 2 mois
-doit donner J+7, pas une date encore dans le passé.
+février, jamais le 2 mars. Même règle pour les occurrences annuelles : un
+anniversaire au 29 février tombe le 28 les années non bissextiles. Le report
+d'un rappel en retard part d'aujourd'hui et non de l'échéance dépassée —
+reporter de 7 jours un rappel en retard de 2 mois doit donner J+7, pas une date
+encore dans le passé.
 
 ## Frontend
 
@@ -215,8 +302,10 @@ rappels).
 
 | Sujet | Ce qui est déjà prêt |
 | --- | --- |
-| Import Shopify | `paire.reference_shopify` (indexée) pour le rapprochement |
-| Règles de relance fines | Scope `collection` / `patine` dans `regle_relance` |
-| Email / SMS automatiques | `rappel` porte déjà l'échéance, le canal et l'assignation |
-| Forme et construction sur la paire | Valeurs seedées dans `collection_taxonomie` |
+| Import Shopify | `commande.reference_shopify` (indexée) : une commande Shopify = une ligne |
+| Règles de relance fines | Scope `collection` / `patine`, par domaine, dans `regle_relance` |
+| Email / SMS automatiques | `rappel` porte déjà l'échéance, le type et l'assignation |
+| Construction sur la paire | Valeurs seedées dans `collection_taxonomie` (axe `construction`) |
 | Attribution d'un rappel à un vendeur | Colonne `rappel.assigne_a` en place |
+| Réception d'une commande MTO | Clôturer le rappel `fournisseur` et ouvrir le rappel `soin` |
+| Mouvements de stock | `stock_article` porte l'état ; il manque une table de mouvements |

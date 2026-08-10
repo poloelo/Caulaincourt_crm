@@ -60,12 +60,16 @@ export const api = {
     requete('POST', '/auth/mot-de-passe', { mot_de_passe_actuel: actuel, nouveau_mot_de_passe: nouveau }),
 
   dashboard: (params) => requete('GET', `/dashboard${qs(params)}`),
+  calendrier: (params) => requete('GET', `/dashboard/calendrier${qs(params)}`),
 
   clients: (params) => requete('GET', `/clients${qs(params)}`),
   client: (id) => requete('GET', `/clients/${id}`),
   creerClient: (donnees) => requete('POST', '/clients', donnees),
   majClient: (id, donnees) => requete('PATCH', `/clients/${id}`, donnees),
   supprimerClient: (id) => requete('DELETE', `/clients/${id}`),
+
+  commandes: (params) => requete('GET', `/commandes${qs(params)}`),
+  creerCommande: (donnees) => requete('POST', '/commandes', donnees),
 
   paires: (params) => requete('GET', `/paires${qs(params)}`),
   creerPaire: (donnees) => requete('POST', '/paires', donnees),
@@ -82,6 +86,19 @@ export const api = {
   reporterRappel: (id, donnees) => requete('POST', `/rappels/${id}/reporter`, donnees),
   supprimerRappel: (id) => requete('DELETE', `/rappels/${id}`),
 
+  evenements: (params) => requete('GET', `/evenements${qs(params)}`),
+  creerEvenement: (donnees) => requete('POST', '/evenements', donnees),
+  majEvenement: (id, donnees) => requete('PATCH', `/evenements/${id}`, donnees),
+  supprimerEvenement: (id) => requete('DELETE', `/evenements/${id}`),
+
+  stock: (params) => requete('GET', `/stock${qs(params)}`),
+  creerArticle: (donnees) => requete('POST', '/stock', donnees),
+  majArticle: (id, donnees) => requete('PATCH', `/stock/${id}`, donnees),
+  supprimerArticle: (id) => requete('DELETE', `/stock/${id}`),
+
+  note: (params) => requete('GET', `/notes${qs(params)}`),
+  ecrireNote: (donnees) => requete('PUT', '/notes', donnees),
+
   modeles: (params) => requete('GET', `/referentiel/modeles${qs(params)}`),
   collections: () => requete('GET', '/referentiel/collections'),
   valeurs: () => requete('GET', '/referentiel/valeurs'),
@@ -93,5 +110,8 @@ export const api = {
   creerUtilisateur: (donnees) => requete('POST', '/admin/utilisateurs', donnees),
   majUtilisateur: (id, donnees) => requete('PATCH', `/admin/utilisateurs/${id}`, donnees),
   reglesRelance: () => requete('GET', '/admin/regles-relance'),
-  majRegleGlobale: (delaiMois) => requete('PUT', '/admin/regles-relance/global', { delai_mois: delaiMois }),
+  majRegleGlobale: (delaiMois, domaine = 'soin') =>
+    requete('PUT', '/admin/regles-relance/global', { delai_mois: delaiMois, domaine }),
+  parametres: () => requete('GET', '/admin/parametres'),
+  majParametres: (donnees) => requete('PUT', '/admin/parametres', donnees),
 };

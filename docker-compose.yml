@@ -9,6 +9,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?definir JWT_SECRET dans .env}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-12h}
       DELAI_SOIN_MOIS: ${DELAI_SOIN_MOIS:-3}
+      DELAI_FOURNISSEUR_MOIS: ${DELAI_FOURNISSEUR_MOIS:-3}
       SEED_PASSWORD: ${SEED_PASSWORD:-caulaincourt}
       SEED_DEMO: ${SEED_DEMO:-false}
     volumes:

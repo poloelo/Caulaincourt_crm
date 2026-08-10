@@ -8,6 +8,8 @@ import DashboardPage from './pages/DashboardPage.jsx';
 import RappelsPage from './pages/RappelsPage.jsx';
 import ClientsPage from './pages/ClientsPage.jsx';
 import ClientDetailPage from './pages/ClientDetailPage.jsx';
+import EvenementsPage from './pages/EvenementsPage.jsx';
+import StockPage from './pages/StockPage.jsx';
 import ParametresPage from './pages/ParametresPage.jsx';
 
 function RouteProtegee({ children, adminSeulement = false }) {
@@ -35,6 +37,8 @@ function Routage() {
         <Route path="/rappels" element={<RappelsPage />} />
         <Route path="/clients" element={<ClientsPage />} />
         <Route path="/clients/:id" element={<ClientDetailPage />} />
+        <Route path="/evenements" element={<EvenementsPage />} />
+        <Route path="/stock" element={<StockPage />} />
         <Route
           path="/parametres"
           element={<RouteProtegee adminSeulement><ParametresPage /></RouteProtegee>}

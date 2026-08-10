@@ -22,8 +22,9 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET ?? 'dev-secret-caulaincourt-ne-pas-utiliser-en-prod',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
   corsOrigin: process.env.CORS_ORIGIN ?? '*',
-  // Délai par défaut appliqué si la table regle_relance est vide.
+  // Délais par défaut appliqués si la table regle_relance est vide.
   delaiSoinMoisParDefaut: Number(process.env.DELAI_SOIN_MOIS ?? 3),
+  delaiFournisseurMoisParDefaut: Number(process.env.DELAI_FOURNISSEUR_MOIS ?? 3),
   seed: {
     motDePasseDemo: process.env.SEED_PASSWORD ?? 'caulaincourt',
     jeuDeDonnees: process.env.SEED_DEMO !== 'false',
