@@ -1,0 +1,34 @@
+services:
+  api:
+    build: ./backend
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DB_FILE: /app/base/caulaincourt.sqlite
+      # Obligatoire en production : le backend refuse de démarrer sans.
+      JWT_SECRET: ${JWT_SECRET:?definir JWT_SECRET dans .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-12h}
+      DELAI_SOIN_MOIS: ${DELAI_SOIN_MOIS:-3}
+      SEED_PASSWORD: ${SEED_PASSWORD:-caulaincourt}
+      SEED_DEMO: ${SEED_DEMO:-false}
+    volumes:
+      - base-crm:/app/base
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/sante').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build: ./frontend
+    ports:
+      - "${PORT_WEB:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  base-crm:

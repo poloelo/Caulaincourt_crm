@@ -1,0 +1,222 @@
+# Architecture
+
+## Vue d'ensemble
+
+```
+┌──────────────┐        /api/*         ┌──────────────┐
+│  React/Vite  │ ────────────────────► │  Express     │
+│  (nginx en   │  JWT dans l'en-tête   │  Node 22     │
+│   prod)      │ ◄──────────────────── │              │
+└──────────────┘        JSON           └──────┬───────┘
+                                              │ better-sqlite3 (synchrone)
+                                       ┌──────▼───────┐
+                                       │  SQLite      │
+                                       │  1 fichier   │
+                                       └──────────────┘
+```
+
+Backend et frontend sont deux paquets npm séparés, comme sur Lexora. En
+production, nginx sert le build statique et proxifie `/api` vers le conteneur
+API : même origine, donc pas de CORS et pas d'URL d'API à embarquer dans le
+bundle.
+
+## Choix techniques
+
+### SQLite + better-sqlite3
+
+Le besoin est un outil interne pour 4 boutiques et une poignée d'utilisateurs
+simultanés. Un fichier SQLite suffit largement, se sauvegarde par une copie de
+fichier, et supprime toute administration de base.
+
+`better-sqlite3` est synchrone. C'est un choix délibéré : les requêtes se
+mesurent en microsecondes sur ce volume, et l'API synchrone rend les
+transactions triviales à écrire correctement — `db.transaction(...)` enveloppe
+plusieurs écritures sans chaîne de promesses ni risque d'`await` oublié au
+milieu d'une transaction.
+
+Deux pragmas sont posés à la connexion (`src/db/index.js`) : `journal_mode=WAL`
+(les lectures ne bloquent pas l'écriture) et `foreign_keys=ON`, que SQLite
+désactive par défaut — sans lui, les `ON DELETE CASCADE` du schéma ne
+s'appliqueraient pas.
+
+### Migrations maison
+
+`src/db/migrations/*.sql` joués dans l'ordre alphabétique, suivis dans une table
+`_migration`, chaque fichier appliqué dans une transaction. Six tables ne
+justifient pas un ORM ; le SQL reste lisible et le schéma auto-documenté.
+
+Pour faire évoluer le schéma : ajouter `002_xxx.sql`, ne jamais modifier une
+migration déjà appliquée.
+
+### Authentification
+
+JWT signé HS256, 12 h par défaut, stocké en `localStorage` côté client.
+
+À chaque requête, `authentifier` (`src/middleware/auth.js`) vérifie la signature
+**puis recharge l'utilisateur en base**. Un compte désactivé perd donc l'accès
+immédiatement, sans attendre l'expiration du jeton. Les mots de passe sont
+hachés en bcrypt (coût 10). Le message d'erreur de connexion est identique pour
+un compte inconnu et un mot de passe faux, pour ne pas permettre d'énumérer les
+comptes.
+
+En production, `JWT_SECRET` est obligatoire : le backend refuse de démarrer sans
+(`src/config.js`).
+
+### Cloisonnement par boutique
+
+Le contrôle d'accès est centralisé dans trois fonctions
+(`src/middleware/auth.js`) plutôt que dispersé dans les routes :
+
+- `boutiqueDePortee(req)` — boutique de travail d'une requête de lecture. Un
+  vendeur est **toujours** ramené à sa boutique, même s'il envoie
+  `?boutique_id=2`. Un admin filtre librement, ou voit tout s'il ne filtre pas.
+- `verifierEcritureBoutique(req, id)` — un vendeur n'écrit que pour sa boutique.
+- `exigerRole('admin')` — réservé aux écritures d'administration.
+
+Chaque route ajoute la règle métier qui lui est propre (un vendeur ne modifie
+que les clients dont sa boutique est référente, ne traite que les rappels qui
+lui sont assignés…). Ces règles sont couvertes par les tests d'API.
+
+## Modèle de données
+
+```
+boutique ─┬─< utilisateur
+          ├─< client ─┬─< paire ─┬─< soin
+          │           │          └─< rappel
+          │           └─< rappel
+          └─< soin (boutique qui a réalisé le soin)
+
+collection ─┬─< modele ─< paire
+            └─< collection_taxonomie   (type / forme / construction)
+
+ref_valeur        (patines, matières, types de soin, couleurs)
+regle_relance     (délai avant rappel)
+```
+
+### Référentiel produit
+
+Le CSV et le JSON fournis décrivent la même chose à deux niveaux de détail. Ils
+alimentent trois tables :
+
+- **`collection`** — les 5 familles du site (Dressed Shoes, Boots, Summer Shoes,
+  Bandit Sneakers, Easy Shoes).
+- **`modele`** — les 160 modèles du CSV, rattachés à leur collection. Le prix du
+  site pouvant être une fourchette (`595 € – 640 €`), il est stocké en
+  `prix_indicatif_min` / `prix_indicatif_max`, égaux si le prix est unique.
+- **`collection_taxonomie`** — les axes `types`, `lasts` (formes) et
+  `constructions` du JSON, dans **une table générique à trois colonnes** plutôt
+  que trois tables jumelles : ce sont des listes de valeurs par collection, sans
+  attribut propre. Une table par axe n'apporterait aucune contrainte
+  supplémentaire et triplerait le code de lecture.
+
+Ces axes ne sont pas encore posés sur la paire : le site les expose comme
+filtres de catalogue, pas comme caractéristiques d'un modèle donné, et rien dans
+le CSV ne dit que le modèle « Boston » est monté sur la forme « Bonaparte ».
+Ajouter `paire.forme` / `paire.construction` sera trivial (deux colonnes, la
+liste de valeurs existe déjà) le jour où la donnée sera fiable.
+
+### Paires
+
+`paire.modele_id` pointe le catalogue, mais `paire.modele_libelle` conserve le
+libellé au moment de la vente. Deux raisons : une paire vendue reste lisible si
+le modèle est retiré du catalogue, et les pièces hors référentiel (anciennes
+collections, collaborations) peuvent être saisies en texte libre.
+
+`collection` est également recopiée sur la paire — c'est ce que lit la
+résolution des règles de relance, qui doit rester stable même si le modèle est
+recatégorisé plus tard.
+
+### Rappels
+
+`rappel` est la table centrale du produit. Points structurants :
+
+- **Statut** = `a_traiter` / `traite` / `ignore`. Le **report n'est pas un
+  statut** : il décale `date_echeance` et incrémente `nb_reports`, le rappel
+  restant ouvert. Un rappel reporté trois fois est un signal métier (client
+  injoignable, relance mal calibrée) que le compteur rend visible.
+- **Un seul rappel « soin » ouvert par paire**, garanti par un index unique
+  partiel :
+  ```sql
+  CREATE UNIQUE INDEX idx_rappel_soin_unique_ouvert ON rappel(paire_id)
+    WHERE type = 'soin' AND statut = 'a_traiter' AND paire_id IS NOT NULL;
+  ```
+  L'invariant tient donc au niveau de la base, y compris en cas de double
+  soumission de formulaire. L'API vérifie en amont pour renvoyer un 409 lisible
+  plutôt qu'une erreur SQLite brute.
+- **`boutique_assignee_id`** est la boutique *référente du client*, pas celle
+  qui a vendu la paire : c'est elle qui connaît le client et qui rappellera.
+- **`origine`** distingue les rappels générés automatiquement de ceux créés à la
+  main, utile pour mesurer plus tard la pertinence de la règle de relance.
+
+### Règles de relance
+
+Le MVP n'expose qu'un délai global (voir `DECISIONS.md` #1), mais la table est
+modélisée avec un scope :
+
+```
+regle_relance(scope_type ∈ {global, collection, patine}, scope_valeur, delai_mois)
+```
+
+et `resoudreDelaiMois()` prend la règle la plus spécifique qui matche
+(patine > collection > global). Passer à « Boots = 4 mois » ne demandera
+qu'un `INSERT`, aucune migration ni changement de code.
+
+## Cycle de vie d'un rappel
+
+```
+Ajout d'une paire
+      │  POST /api/paires  (transaction : paire + rappel)
+      ▼
+[a_traiter]  échéance = date_achat + délai
+      │
+      ├── POST /api/soins ─────────► [traite]  (cloture_le = date du soin)
+      │                              puis, si la case est cochée dans l'UI,
+      │                              un nouveau rappel est créé explicitement
+      │
+      ├── PATCH statut=traite ─────► [traite]
+      ├── PATCH statut=ignore ─────► [ignore]
+      └── POST .../reporter ──────► [a_traiter] échéance décalée, nb_reports +1
+```
+
+Le calcul d'échéance (`src/utils/dates.js`) ramène le jour au dernier jour du
+mois cible quand il n'existe pas : 31 janvier + 1 mois donne le 28 (ou 29)
+février, jamais le 2 mars. Le report d'un rappel en retard part d'aujourd'hui et
+non de l'échéance dépassée — reporter de 7 jours un rappel en retard de 2 mois
+doit donner J+7, pas une date encore dans le passé.
+
+## Frontend
+
+- **React 18 + react-router 6**, pas de librairie d'état : le contexte
+  d'authentification et le contexte de référentiel suffisent, le reste est de
+  l'état local de page.
+- **`ReferentielProvider`** charge une fois modèles, collections, référentiels et
+  boutiques à l'entrée dans l'application. Ces données ne bougent quasiment
+  jamais ; les recharger à chaque ouverture de formulaire serait du gaspillage.
+- **CSS unique**, sans framework. L'outil est utilisé en boutique, souvent
+  devant le client : densité d'information, contraste des retards, pas d'effet.
+- Les référentiels (patine, matière, type de soin, couleur) sont proposés en
+  `<datalist>` : suggestion sans blocage, conformément à la décision #3.
+
+## Sécurité
+
+Ce qui est en place : hachage bcrypt, JWT vérifié à chaque requête contre la
+base, cloisonnement testé, validation et normalisation de toutes les entrées
+(`src/utils/validation.js`), requêtes exclusivement préparées et paramétrées —
+les noms de colonnes construits dynamiquement dans les `UPDATE` proviennent
+d'une liste blanche en dur, jamais de la requête.
+
+Ce qui reste à faire avant une exposition hors réseau interne : HTTPS,
+limitation du nombre de tentatives de connexion, politique de mot de passe,
+journal d'audit des accès aux fiches clients, et purge/anonymisation des données
+clients (RGPD — la suppression d'un client cascade déjà sur ses paires, soins et
+rappels).
+
+## Évolutions prévues
+
+| Sujet | Ce qui est déjà prêt |
+| --- | --- |
+| Import Shopify | `paire.reference_shopify` (indexée) pour le rapprochement |
+| Règles de relance fines | Scope `collection` / `patine` dans `regle_relance` |
+| Email / SMS automatiques | `rappel` porte déjà l'échéance, le canal et l'assignation |
+| Forme et construction sur la paire | Valeurs seedées dans `collection_taxonomie` |
+| Attribution d'un rappel à un vendeur | Colonne `rappel.assigne_a` en place |

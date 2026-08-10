@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+*.log
+
+# Base SQLite locale (recréable avec npm run db:reset)
+backend/data/*.sqlite
+backend/data/*.sqlite-wal
+backend/data/*.sqlite-shm
+
+.DS_Store
+.vscode/
+.idea/
