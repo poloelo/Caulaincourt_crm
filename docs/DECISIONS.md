@@ -273,3 +273,74 @@ commande, un champ « livraison prévue » sur la paire MTO serait plus juste
 qu'une règle globale. C'était la troisième option de la question posée ; elle
 demande un champ de saisie de plus, et se branche sur le même mécanisme
 (`genererRappelPaire` n'aurait qu'à préférer cette date à `date_achat + délai`).
+
+---
+
+## #10 — Visibilité des événements : le « perso » est opaque, admin compris
+
+**Décision.** Un événement `perso` n'est visible que de son auteur. Un
+administrateur ne le voit pas, ne peut pas le modifier, et son existence même
+n'est pas révélée : l'accès direct répond `404`, pas `403`.
+
+**Pourquoi.** Un niveau « perso » qui serait lisible par l'administration ne
+serait pas un niveau perso — l'équipe cesserait de s'en servir, et noterait ses
+pense-bêtes ailleurs. Le prix payé est qu'un admin ne peut pas faire le ménage
+dans les agendas personnels ; c'est le comportement voulu.
+
+**Conséquences.**
+
+- Un admin garde la main sur tout ce qui est collectif (`boutique` et
+  `globale`) : c'est là que se joue l'organisation.
+- **Seul l'auteur change le niveau de visibilité.** Un admin qui pourrait
+  passer un événement d'équipe en `globale` contournerait indirectement le
+  choix de l'auteur.
+- Un vendeur gère les événements d'équipe de sa propre boutique, pas seulement
+  les siens : en boutique, l'agenda collectif est un objet partagé.
+- La règle de lecture est un **prédicat SQL unique** partagé par la liste et le
+  calendrier. C'était le vrai risque de l'implémentation : deux requêtes
+  distinctes auraient fini par diverger, et un événement personnel aurait fuité
+  dans le calendrier de quelqu'un d'autre.
+- Le prédicat de visibilité est **séparé du filtre de portée boutique**
+  (`boutiqueDePortee`). Les confondre cassait le cas « événement global créé au
+  Marais, lu depuis Lyon ». La portée reste donc un filtre d'analyse réservé à
+  l'admin.
+
+**Migration.** Les événements créés avant l'introduction des niveaux étaient de
+fait des événements d'équipe : le `DEFAULT 'boutique'` de la migration 003 les
+place au bon niveau, sans perte.
+
+---
+
+## #11 — Jeu de démonstration : des scénarios nommés, pas de l'aléatoire
+
+**Décision.** Le seed de démonstration (`src/db/demo.js`) décrit 30 clients dont
+chacun porte un **`scenario` explicite** (`retard`, `aujourdhui`,
+`cette_semaine`, `traite`, `reporte`…) qui détermine la date d'achat, donc l'état
+de son rappel.
+
+**Pourquoi pas de l'aléatoire ni du modulo.** La version initiale calculait les
+décalages par arithmétique modulo sur l'index du client. C'était compact et
+illisible : impossible de dire pourquoi tel client était en retard, ni de
+garantir qu'un état donné serait représenté. Avec des scénarios nommés, la donnée
+de démo se lit comme une phrase — « Mme Fontaine, Montmartre, retard lourd » — et
+l'on sait ce qu'on va voir à l'écran.
+
+**Ce que le jeu couvre**, par construction : 30 clients aux noms français
+plausibles répartis inégalement (12 à Montmartre, 4 à Lyon, la boutique la plus
+récente) ; 8 VIP dont les anniversaires tombent sur 10 mois différents ; des
+commandes de 1 à 3 paires prises dans les 5 collections, avec formes et patines
+variées ; 4 paires MTO et leurs rappels fournisseur ; des rappels en retard, dus
+du jour, à venir, traités, ignorés, et deux reportés trois fois ; des événements
+sur les trois niveaux de visibilité ; du stock avec une ou deux références sous
+seuil par boutique ; une note d'organisation par boutique.
+
+**Idempotence.** Chaque bloc se protège indépendamment — les clients par un
+compteur, le stock par sa contrainte d'unicité, les notes par un
+`ON CONFLICT DO NOTHING`. Rejouer `npm run seed` ne duplique rien et complète ce
+qui manque, ce qui est vérifié dans les tests.
+
+**Dosage assumé.** Deux réglages ont été faits après lecture des données
+produites : 8 VIP sur 30 (une première version en mettait 10, soit un tiers, au
+lieu du quart demandé), et une ou deux alertes de stock par boutique (une
+première version en produisait 16 sur 44 — le tableau de bord avait l'air en
+panne de tout).

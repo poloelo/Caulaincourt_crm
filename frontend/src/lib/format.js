@@ -66,6 +66,18 @@ export function titreRappel(rappel) {
   return rappel.libelle || LIBELLE_TYPE_RAPPEL[rappel.type] || 'Rappel';
 }
 
+export const LIBELLE_VISIBILITE = {
+  perso: 'Perso',
+  boutique: 'Boutique',
+  globale: 'Globale',
+};
+
+export const AIDE_VISIBILITE = {
+  perso: 'Visible de vous seul, y compris des administrateurs.',
+  boutique: 'Visible de toute l’équipe de la boutique, et des administrateurs.',
+  globale: 'Visible de toutes les boutiques.',
+};
+
 const formatteurJourMois = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'long' });
 
 /** Affiche un anniversaire sans l'année : « 22 novembre ». */

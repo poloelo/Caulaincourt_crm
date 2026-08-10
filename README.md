@@ -49,9 +49,16 @@ docker compose up --build # front sur http://localhost:8080
 
 Au premier démarrage sur une base vierge, l'API joue les migrations **et** le
 seed du référentiel (160 modèles, 5 collections, 4 boutiques, comptes initiaux).
-Passer `SEED_DEMO=true` dans `.env` pour ajouter en plus 8 clients fictifs avec
-paires, soins et rappels — pratique pour une démo, à laisser à `false` en usage
-réel.
+
+`SEED_DEMO=true` ajoute en plus un jeu de démonstration représentatif : 30
+clients aux noms plausibles répartis inégalement sur les 4 boutiques, 8 VIP avec
+anniversaires étalés sur l'année, des commandes de 1 à 3 paires dans les 5
+collections dont 4 en MTO, des rappels à tous les stades (en retard, du jour, à
+venir, traités, reportés), des événements sur les trois niveaux de visibilité,
+du stock avec quelques références sous seuil et une note d'organisation par
+boutique. Pratique pour une démo, à laisser à `false` en usage réel.
+
+Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 
 > Les images Docker n'ont pas pu être construites dans l'environnement de
 > développement utilisé (pas de daemon Docker) ; les fichiers `Dockerfile` /
@@ -67,7 +74,7 @@ réel.
 | `npm run migrate` | Applique les migrations SQL en attente |
 | `npm run seed` | Migrations + référentiel + comptes (+ démo) — idempotent |
 | `npm run db:reset` | **Supprime** la base et rejoue tout |
-| `npm test` | Tests unitaires + tests d'API (49 tests) |
+| `npm test` | Tests unitaires + tests d'API (61 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
 
 ---
@@ -100,8 +107,10 @@ réel.
    comparatif des 4 points de vente.
 7. **Traitement des rappels** — traité / reporté (+7, +15, +30, +90 j ou date
    libre) / ignoré, et réouverture possible.
-8. **Événements / RDV** — agenda par boutique (titre, date, heure, note),
-   affiché dans le calendrier du dashboard.
+8. **Événements / RDV** — agenda (titre, date, heure, note) avec trois niveaux
+   de visibilité : **perso** (l'auteur seul, admin compris), **boutique**
+   (l'équipe du point de vente + les admins) et **globale** (toutes les
+   boutiques). Le calendrier du dashboard applique le même filtre.
 9. **Stock d'atelier** — teintures, crèmes, cirages et accessoires, avec
    quantité ajustable en un clic et alerte visuelle sous le seuil.
 

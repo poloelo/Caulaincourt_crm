@@ -361,13 +361,16 @@ test('les événements sont cloisonnés par boutique et filtrables par période'
   });
   assert.ok(!horsPeriode.corps.evenements.some((e) => e.id === cree.corps.evenement.id));
 
-  // Une autre boutique ne le voit pas et ne peut pas le modifier.
+  // Une autre boutique ne le voit pas et ne peut pas le modifier. La réponse
+  // est un 404 et non un 403 depuis l'introduction des niveaux de visibilité :
+  // un événement qu'on n'a pas le droit de voir ne doit pas révéler qu'il
+  // existe (cf. tests/evenements.test.js).
   const autre = await srv.appel('GET', '/evenements', { token: tokenVendeur2 });
   assert.ok(!autre.corps.evenements.some((e) => e.id === cree.corps.evenement.id));
   const edition = await srv.appel('PATCH', `/evenements/${cree.corps.evenement.id}`, {
     token: tokenVendeur2, corps: { titre: 'Détourné' },
   });
-  assert.equal(edition.status, 403);
+  assert.equal(edition.status, 404);
 });
 
 test('un admin doit désigner la boutique d’un événement ou d’un article de stock', async () => {
