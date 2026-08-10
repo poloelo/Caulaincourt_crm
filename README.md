@@ -67,28 +67,43 @@ réel.
 | `npm run migrate` | Applique les migrations SQL en attente |
 | `npm run seed` | Migrations + référentiel + comptes (+ démo) — idempotent |
 | `npm run db:reset` | **Supprime** la base et rejoue tout |
-| `npm test` | Tests unitaires + tests d'API (21 tests) |
+| `npm test` | Tests unitaires + tests d'API (49 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
 
 ---
 
 ## Ce que fait le CRM
 
-1. **Clients** — CRUD, recherche par nom, prénom, email ou téléphone (les
-   séparateurs du numéro sont ignorés : `0612345678` retrouve `06 12 34 56 78`).
-2. **Paires** — ajout d'une paire à un client : modèle choisi dans le catalogue
-   (160 références importées du site), couleur, patine, matière, pointure, prix,
-   date d'achat, référence Shopify.
+1. **Clients** — CRUD, date d'anniversaire, statut **VIP** (⭐), recherche par
+   nom, prénom, email ou téléphone (les séparateurs du numéro sont ignorés :
+   `0612345678` retrouve `06 12 34 56 78`), et filtres VIP / modèle acheté /
+   forme.
+2. **Commandes** — une commande regroupe plusieurs paires partageant client,
+   date d'achat et référence Shopify. Chaque paire porte son modèle (catalogue
+   de 160 références), sa **forme**, sa patine, sa matière, sa pointure, son
+   prix, et une case **MTO** (fabrication sur commande).
 3. **Soins** — enregistrement d'un soin réalisé sur une paire, avec historique.
-4. **Rappels automatiques** — à l'ajout d'une paire, un rappel de soin est créé
-   à `date_achat + délai` (délai global configurable par l'admin, 3 mois par
-   défaut). Enregistrer un soin clôture le rappel ouvert de la paire.
-5. **Dashboard boutique** — file des rappels de la boutique, triée par échéance,
-   avec retards en évidence.
-6. **Dashboard admin** — mêmes indicateurs, consolidés et filtrables par
-   boutique, plus un comparatif des 4 points de vente.
+4. **Rappels automatiques**
+   - paire en stock → rappel **soin** à `date_achat + délai soin` ;
+   - paire **MTO** → rappel **fournisseur** à `date_achat + délai fournisseur`,
+     et pas de rappel de soin tant que la paire n'est pas livrée ;
+   - client **VIP** → trois relances **annuelles** : anniversaire, collection
+     hiver, collection été. Reconduites automatiquement à leur clôture.
+   - Enregistrer un soin clôture le rappel de soin ouvert de la paire.
+5. **Rappels manuels** — création d'un rappel personnalisé avec son propre
+   intitulé, son échéance et sa note, rattaché à un client et éventuellement à
+   une paire.
+6. **Dashboard** — to-do **« relances du jour »** actionnable sur place
+   (traiter / +7 j / ignorer), **calendrier mensuel** mêlant rappels et
+   événements, indicateurs, et **bloc-notes** par boutique.
+   Côté admin : mêmes éléments consolidés, filtrables par boutique, plus un
+   comparatif des 4 points de vente.
 7. **Traitement des rappels** — traité / reporté (+7, +15, +30, +90 j ou date
    libre) / ignoré, et réouverture possible.
+8. **Événements / RDV** — agenda par boutique (titre, date, heure, note),
+   affiché dans le calendrier du dashboard.
+9. **Stock d'atelier** — teintures, crèmes, cirages et accessoires, avec
+   quantité ajustable en un clic et alerte visuelle sous le seuil.
 
 ### Hors périmètre (assumé)
 
@@ -107,17 +122,20 @@ backend/
   src/
     db/            connexion, migrations SQL, seed, reset
     middleware/    authentification JWT, cloisonnement boutique, erreurs
-    routes/        auth, clients, paires, soins, rappels, référentiel, admin, dashboard
-    services/      règles de relance et cycle de vie des rappels
+    routes/        auth, clients, commandes, paires, soins, rappels, événements,
+                   stock, notes, référentiel, admin, dashboard
+    services/      règles de relance, cycle de vie des rappels, paramètres
     utils/         dates, CSV, validation, erreurs HTTP
   tests/           tests unitaires + tests d'API sur base jetable
 frontend/
   src/
     api/           client HTTP + gestion du jeton
     auth/          contexte d'authentification
-    components/    UI partagée, formulaires paire et soin
+    components/    UI partagée, calendrier, notes, formulaires client / commande /
+                   soin / rappel
     lib/           formatage, référentiel produit chargé une fois
-    pages/         connexion, dashboard, rappels, clients, fiche client, paramètres
+    pages/         connexion, dashboard, rappels, clients, fiche client,
+                   événements, stock, paramètres
 docs/
   ARCHITECTURE.md  choix techniques et modèle de données
   DECISIONS.md     décisions produit et leurs conséquences

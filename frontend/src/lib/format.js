@@ -40,8 +40,38 @@ export const LIBELLE_STATUT = {
 
 export const LIBELLE_TYPE_RAPPEL = {
   soin: 'Soin',
+  fournisseur: 'Fournisseur',
   renouvellement: 'Renouvellement',
+  anniversaire: 'Anniversaire',
+  collection_hiver: 'Collection hiver',
+  collection_ete: 'Collection été',
+  libre: 'Personnalisé',
   autre: 'Autre',
 };
+
+/** Couleur d'accent d'un type de rappel, partagée par le calendrier et les listes. */
+export const TON_TYPE_RAPPEL = {
+  soin: 'soin',
+  fournisseur: 'fournisseur',
+  renouvellement: 'soin',
+  anniversaire: 'vip',
+  collection_hiver: 'vip',
+  collection_ete: 'vip',
+  libre: 'libre',
+  autre: 'libre',
+};
+
+/** Intitulé affiché d'un rappel : son libellé s'il en a un, sinon son type. */
+export function titreRappel(rappel) {
+  return rappel.libelle || LIBELLE_TYPE_RAPPEL[rappel.type] || 'Rappel';
+}
+
+const formatteurJourMois = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'long' });
+
+/** Affiche un anniversaire sans l'année : « 22 novembre ». */
+export function formatAnniversaire(iso) {
+  if (!iso) return null;
+  return formatteurJourMois.format(new Date(`${iso.slice(0, 10)}T12:00:00`));
+}
 
 export const dateDuJour = () => new Date().toISOString().slice(0, 10);

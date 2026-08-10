@@ -1,20 +1,34 @@
 import { getDb } from '../db/index.js';
 import { config } from '../config.js';
-import { ajouterMois, aujourdhui } from '../utils/dates.js';
+import {
+  ajouterMois, aujourdhui, prochaineOccurrenceAnnuelle, jourSuivant,
+} from '../utils/dates.js';
+import { lireParametre } from './parametres.js';
+
+/** Types de rappel reconduits chaque année pour les clients VIP. */
+export const TYPES_VIP = ['anniversaire', 'collection_hiver', 'collection_ete'];
+
+/** Types rattachés à une paire, soumis à l'unicité « un ouvert par paire ». */
+export const TYPES_PAIRE = ['soin', 'fournisseur'];
+
+export const TYPES_RAPPEL = [
+  'soin', 'fournisseur', 'renouvellement', ...TYPES_VIP, 'libre', 'autre',
+];
 
 /**
- * Résolution du délai de relance.
+ * Résolution du délai de relance pour un domaine donné.
  *
- * Le MVP n'a qu'une règle 'global' (cf. docs/DECISIONS.md #1) mais la
+ * Le MVP n'a qu'une règle 'global' par domaine (soin, fournisseur) mais la
  * résolution est déjà hiérarchique : patine > collection > global. Le jour où
  * l'admin voudra « Boots = 4 mois », il suffira d'insérer une ligne.
  */
-export function resoudreDelaiMois({ collection = null, typePatine = null } = {}) {
+export function resoudreDelaiMois({ domaine = 'soin', collection = null, typePatine = null } = {}) {
   const db = getDb();
   const regle = db.prepare(`
-    SELECT delai_mois, scope_type, scope_valeur
+    SELECT delai_mois
       FROM regle_relance
      WHERE actif = 1
+       AND domaine = ?
        AND (
             (scope_type = 'patine'     AND scope_valeur = ? COLLATE NOCASE)
          OR (scope_type = 'collection' AND scope_valeur = ? COLLATE NOCASE)
@@ -22,7 +36,7 @@ export function resoudreDelaiMois({ collection = null, typePatine = null } = {})
        )
      ORDER BY CASE scope_type WHEN 'patine' THEN 1 WHEN 'collection' THEN 2 ELSE 3 END
      LIMIT 1
-  `).get(typePatine ?? '', collection ?? '');
+  `).get(domaine, typePatine ?? '', collection ?? '');
 
   return regle?.delai_mois ?? config.delaiSoinMoisParDefaut;
 }
@@ -30,45 +44,87 @@ export function resoudreDelaiMois({ collection = null, typePatine = null } = {})
 /** Date d'échéance du prochain soin pour une paire, à partir d'une date de référence. */
 export function calculerEcheanceSoin(paire, dateReference = paire.date_achat) {
   const delai = resoudreDelaiMois({
+    domaine: 'soin',
     collection: paire.collection,
     typePatine: paire.type_patine,
   });
   return { dateEcheance: ajouterMois(dateReference, delai), delaiMois: delai };
 }
 
-export function rappelSoinOuvert(paireId) {
+export function rappelOuvertPourPaire(paireId, type = 'soin') {
   return getDb().prepare(`
-    SELECT * FROM rappel
-     WHERE paire_id = ? AND type = 'soin' AND statut = 'a_traiter'
-  `).get(paireId) ?? null;
+    SELECT * FROM rappel WHERE paire_id = ? AND type = ? AND statut = 'a_traiter'
+  `).get(paireId, type) ?? null;
+}
+
+export const rappelSoinOuvert = (paireId) => rappelOuvertPourPaire(paireId, 'soin');
+
+export function getRappel(id) {
+  return getDb().prepare('SELECT * FROM rappel WHERE id = ?').get(id) ?? null;
+}
+
+function insererRappel(donnees) {
+  const info = getDb().prepare(`
+    INSERT INTO rappel (client_id, paire_id, type, libelle, date_echeance, recurrence,
+                        boutique_assignee_id, assigne_a, origine, commentaire)
+    VALUES (@client_id, @paire_id, @type, @libelle, @date_echeance, @recurrence,
+            @boutique_assignee_id, @assigne_a, @origine, @commentaire)
+  `).run({
+    paire_id: null,
+    libelle: null,
+    recurrence: 'aucune',
+    assigne_a: null,
+    origine: 'auto',
+    commentaire: null,
+    ...donnees,
+  });
+  return getRappel(info.lastInsertRowid);
 }
 
 /**
- * Crée le rappel de soin d'une paire (date_achat + délai).
- * Idempotent : si un rappel « soin » est déjà ouvert sur la paire, on ne
- * crée rien et on renvoie l'existant — l'index unique partiel garantit
- * l'invariant même en cas de double soumission concurrente.
+ * Crée le rappel attaché à une paire, selon qu'elle est en stock ou MTO :
+ *   - paire normale → rappel « soin »        à date_achat + délai soin
+ *   - paire MTO     → rappel « fournisseur » à date_achat + délai fournisseur
+ *
+ * Une commande MTO ne déclenche pas de rappel de soin : la paire n'est pas
+ * encore au pied du client, la relance d'entretien n'aurait pas de sens. Le
+ * rappel de soin sera créé à la main (ou par une future réception de commande).
+ *
+ * Idempotent : si un rappel du même type est déjà ouvert sur la paire, on ne
+ * crée rien — l'index unique partiel garantit l'invariant même en cas de
+ * double soumission concurrente.
  */
-export function genererRappelSoin(paire, { origine = 'auto', dateReference } = {}) {
-  const existant = rappelSoinOuvert(paire.id);
+export function genererRappelPaire(paire, { origine = 'auto', dateReference } = {}) {
+  const mto = Boolean(paire.mto);
+  const type = mto ? 'fournisseur' : 'soin';
+
+  const existant = rappelOuvertPourPaire(paire.id, type);
   if (existant) return { rappel: existant, cree: false };
 
-  const { dateEcheance, delaiMois } = calculerEcheanceSoin(paire, dateReference ?? paire.date_achat);
-  const info = getDb().prepare(`
-    INSERT INTO rappel (client_id, paire_id, type, date_echeance, statut,
-                        boutique_assignee_id, origine, commentaire)
-    VALUES (?, ?, 'soin', ?, 'a_traiter', ?, ?, ?)
-  `).run(
-    paire.client_id,
-    paire.id,
-    dateEcheance,
-    paire.boutique_referente_id ?? paire.boutique_vente_id,
-    origine,
-    `Soin à ${delaiMois} mois — ${paire.modele_libelle}`,
-  );
+  const delaiMois = resoudreDelaiMois({
+    domaine: mto ? 'fournisseur' : 'soin',
+    collection: paire.collection,
+    typePatine: paire.type_patine,
+  });
+  const dateEcheance = ajouterMois(dateReference ?? paire.date_achat, delaiMois);
 
-  return { rappel: getRappel(info.lastInsertRowid), cree: true };
+  const rappel = insererRappel({
+    client_id: paire.client_id,
+    paire_id: paire.id,
+    type,
+    date_echeance: dateEcheance,
+    boutique_assignee_id: paire.boutique_referente_id ?? paire.boutique_vente_id,
+    origine,
+    commentaire: mto
+      ? `Suivi fournisseur à ${delaiMois} mois — ${paire.modele_libelle} (MTO)`
+      : `Soin à ${delaiMois} mois — ${paire.modele_libelle}`,
+  });
+
+  return { rappel, cree: true };
 }
+
+/** Conservé pour la compatibilité : délègue à genererRappelPaire. */
+export const genererRappelSoin = genererRappelPaire;
 
 /**
  * Enregistrement d'un soin : le rappel « soin » ouvert de la paire est clôturé.
@@ -94,9 +150,117 @@ export function cloturerRappelApresSoin(soin, utilisateurId) {
   return getRappel(ouvert.id);
 }
 
-export function getRappel(id) {
-  return getDb().prepare('SELECT * FROM rappel WHERE id = ?').get(id) ?? null;
+// --- Rappels annuels des clients VIP ---------------------------------------
+
+const LIBELLE_VIP = {
+  anniversaire: 'Anniversaire client',
+  collection_hiver: 'Sortie collection hiver',
+  collection_ete: 'Sortie collection été',
+};
+
+/** Jour/mois ('MM-JJ') qui pilote chaque rappel VIP, ou null s'il est impossible. */
+function jourMoisVip(type, client) {
+  if (type === 'anniversaire') {
+    return client.date_anniversaire ? client.date_anniversaire.slice(5) : null;
+  }
+  return lireParametre(type === 'collection_hiver' ? 'collection_hiver_jour' : 'collection_ete_jour');
 }
+
+/**
+ * Crée les rappels annuels manquants d'un client VIP.
+ *
+ * Le rappel d'anniversaire n'est créé que si `date_anniversaire` est renseignée ;
+ * il le sera à la première édition qui la renseigne. Les deux rappels de
+ * collection ne dépendent que des paramètres de dates, donc toujours créés.
+ */
+export function genererRappelsVip(client, { origine = 'auto' } = {}) {
+  if (!client.vip) return { crees: [], ignores: TYPES_VIP };
+
+  const db = getDb();
+  const crees = [];
+  const ignores = [];
+
+  for (const type of TYPES_VIP) {
+    const dejaOuvert = db.prepare(`
+      SELECT id FROM rappel WHERE client_id = ? AND type = ? AND statut = 'a_traiter'
+    `).get(client.id, type);
+    if (dejaOuvert) { ignores.push(type); continue; }
+
+    const jourMois = jourMoisVip(type, client);
+    if (!jourMois) { ignores.push(type); continue; }
+
+    crees.push(insererRappel({
+      client_id: client.id,
+      type,
+      libelle: LIBELLE_VIP[type],
+      date_echeance: prochaineOccurrenceAnnuelle(jourMois, aujourdhui()),
+      recurrence: 'annuelle',
+      boutique_assignee_id: client.boutique_referente_id,
+      origine,
+      commentaire: `Client VIP — ${LIBELLE_VIP[type]}`,
+    }));
+  }
+
+  return { crees, ignores };
+}
+
+/**
+ * Retrait du statut VIP : les rappels annuels encore ouverts et générés
+ * automatiquement sont supprimés — sans quoi ils se reconduiraient
+ * indéfiniment pour un client qui n'est plus VIP. Les rappels VIP déjà traités
+ * restent dans l'historique, et ceux créés à la main sont conservés.
+ */
+export function annulerRappelsVip(clientId) {
+  const info = getDb().prepare(`
+    DELETE FROM rappel
+     WHERE client_id = ?
+       AND statut = 'a_traiter'
+       AND origine = 'auto'
+       AND type IN (${TYPES_VIP.map(() => '?').join(', ')})
+  `).run(clientId, ...TYPES_VIP);
+  return info.changes;
+}
+
+/**
+ * Reconduction d'un rappel annuel au moment de sa clôture (DECISIONS.md #6) :
+ * la prochaine occurrence est calculée strictement après l'échéance close, ce
+ * qui donne l'année suivante et reste juste même si le rappel est traité en
+ * retard ou par avance.
+ *
+ * Le client doit toujours être VIP : clôturer un vieux rappel d'un client
+ * redevenu ordinaire ne doit pas relancer le cycle.
+ */
+export function reconduireRappelAnnuel(rappel) {
+  if (rappel.recurrence !== 'annuelle') return null;
+
+  const client = getDb().prepare('SELECT * FROM client WHERE id = ?').get(rappel.client_id);
+  if (!client?.vip) return null;
+
+  const jourMois = jourMoisVip(rappel.type, client);
+  if (!jourMois) return null;
+
+  const dejaOuvert = getDb().prepare(`
+    SELECT id FROM rappel WHERE client_id = ? AND type = ? AND statut = 'a_traiter'
+  `).get(rappel.client_id, rappel.type);
+  if (dejaOuvert) return null;
+
+  return insererRappel({
+    client_id: rappel.client_id,
+    type: rappel.type,
+    libelle: rappel.libelle ?? LIBELLE_VIP[rappel.type] ?? null,
+    date_echeance: prochaineOccurrenceAnnuelle(jourMois, jourSuivant(rappel.date_echeance)),
+    recurrence: 'annuelle',
+    boutique_assignee_id: rappel.boutique_assignee_id,
+    origine: 'auto',
+    commentaire: rappel.commentaire?.startsWith('Client VIP')
+      ? rappel.commentaire
+      : `Client VIP — ${LIBELLE_VIP[rappel.type] ?? 'relance annuelle'}`,
+  });
+}
+
+export { insererRappel };
+
+// --- Statistiques -----------------------------------------------------------
 
 /** Compteurs de la file d'attente, utilisés par les deux dashboards. */
 export function statistiquesRappels({ boutiqueId = null } = {}) {

@@ -2,64 +2,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { Alerte, Badge, Bouton, Carte, Champ, Chargement, Modale, Vide } from '../components/ui.jsx';
-import FormulairePaire from '../components/FormulairePaire.jsx';
+import { Alerte, Badge, Bouton, Carte, Chargement, Vide } from '../components/ui.jsx';
+import FormulaireClient from '../components/FormulaireClient.jsx';
+import FormulaireCommande from '../components/FormulaireCommande.jsx';
 import FormulaireSoin from '../components/FormulaireSoin.jsx';
+import FormulaireRappel from '../components/FormulaireRappel.jsx';
 import {
-  LIBELLE_STATUT, LIBELLE_TYPE_RAPPEL, echeanceLisible, formatDate, formatPrix,
+  LIBELLE_STATUT, TON_TYPE_RAPPEL, echeanceLisible, formatAnniversaire, formatDate, formatPrix,
+  titreRappel,
 } from '../lib/format.js';
-
-function ModaleEditionClient({ client, onFermer, onEnregistre }) {
-  const [form, setForm] = useState({
-    nom: client.nom ?? '', prenom: client.prenom ?? '', email: client.email ?? '',
-    telephone: client.telephone ?? '', notes: client.notes ?? '',
-  });
-  const [erreur, setErreur] = useState(null);
-  const [envoi, setEnvoi] = useState(false);
-  const maj = (champ) => (e) => setForm({ ...form, [champ]: e.target.value });
-
-  const soumettre = async (e) => {
-    e.preventDefault();
-    setEnvoi(true);
-    setErreur(null);
-    try {
-      await api.majClient(client.id, form);
-      onEnregistre();
-    } catch (err) {
-      setErreur(err.message);
-      setEnvoi(false);
-    }
-  };
-
-  return (
-    <Modale titre="Modifier le client" onFermer={onFermer}>
-      <form onSubmit={soumettre}>
-        <Alerte>{erreur}</Alerte>
-        <div className="grille-form">
-          <Champ label="Nom *"><input value={form.nom} onChange={maj('nom')} required /></Champ>
-          <Champ label="Prénom"><input value={form.prenom} onChange={maj('prenom')} /></Champ>
-          <Champ label="Email"><input type="email" value={form.email} onChange={maj('email')} /></Champ>
-          <Champ label="Téléphone"><input value={form.telephone} onChange={maj('telephone')} /></Champ>
-        </div>
-        <Champ label="Notes"><textarea rows="4" value={form.notes} onChange={maj('notes')} /></Champ>
-        <div className="modale__actions">
-          <Bouton onClick={onFermer}>Annuler</Bouton>
-          <Bouton variante="primaire" type="submit" disabled={envoi}>Enregistrer</Bouton>
-        </div>
-      </form>
-    </Modale>
-  );
-}
 
 export default function ClientDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { estAdmin } = useAuth();
   const [donnees, setDonnees] = useState(null);
-  const [delaiMois, setDelaiMois] = useState(3);
+  const [delais, setDelais] = useState({ soin: 3, fournisseur: 3 });
   const [erreur, setErreur] = useState(null);
   const [message, setMessage] = useState(null);
-  const [modale, setModale] = useState(null); // 'paire' | 'edition' | { soin: paire }
+  const [modale, setModale] = useState(null); // 'commande' | 'edition' | 'rappel' | { soin: paire }
 
   const charger = useCallback(async () => {
     try {
@@ -71,7 +32,12 @@ export default function ClientDetailPage() {
 
   useEffect(() => { charger(); }, [charger]);
   useEffect(() => {
-    api.dashboard().then((d) => setDelaiMois(d.delai_relance_mois ?? 3)).catch(() => {});
+    api.dashboard()
+      .then((d) => setDelais({
+        soin: d.delai_relance_mois ?? 3,
+        fournisseur: d.delai_fournisseur_mois ?? 3,
+      }))
+      .catch(() => {});
   }, []);
 
   const supprimerClient = async () => {
@@ -86,7 +52,10 @@ export default function ClientDetailPage() {
 
   const traiterRappel = async (rappel, statut) => {
     try {
-      await api.majRappel(rappel.id, { statut });
+      const { rappel_suivant: suivant } = await api.majRappel(rappel.id, { statut });
+      if (suivant) {
+        setMessage(`Rappel traité — le suivant est programmé pour le ${formatDate(suivant.date_echeance)}.`);
+      }
       await charger();
     } catch (e) {
       setErreur(e.message);
@@ -105,18 +74,23 @@ export default function ClientDetailPage() {
       <div className="page__entete">
         <div>
           <Link to="/clients" className="fil-ariane">← Clients</Link>
-          <h1>{[client.prenom, client.nom].filter(Boolean).join(' ')}</h1>
+          <h1>
+            {client.vip && <span className="etoile-vip" title="Client VIP">⭐</span>}
+            {[client.prenom, client.nom].filter(Boolean).join(' ')}
+          </h1>
           <p className="page__sous-titre">
             {client.boutique_referente_nom} · client depuis le {formatDate(client.created_at)}
+            {client.date_anniversaire && ` · anniversaire le ${formatAnniversaire(client.date_anniversaire)}`}
           </p>
         </div>
         <div className="actions-ligne">
           {droits.modifiable && (
             <>
               <Bouton onClick={() => setModale('edition')}>Modifier</Bouton>
-              <Bouton variante="primaire" onClick={() => setModale('paire')}>+ Ajouter une paire</Bouton>
+              <Bouton onClick={() => setModale('rappel')}>+ Rappel</Bouton>
             </>
           )}
+          <Bouton variante="primaire" onClick={() => setModale('commande')}>+ Nouvelle commande</Bouton>
           {estAdmin && <Bouton variante="danger" onClick={supprimerClient}>Supprimer</Bouton>}
         </div>
       </div>
@@ -127,7 +101,7 @@ export default function ClientDetailPage() {
       {!droits.modifiable && (
         <Alerte ton="info">
           Ce client est rattaché à {client.boutique_referente_nom} : consultation seule.
-          Vous pouvez néanmoins lui vendre une paire ou lui faire un soin depuis votre boutique.
+          Vous pouvez néanmoins lui enregistrer une commande ou un soin depuis votre boutique.
         </Alerte>
       )}
 
@@ -135,20 +109,24 @@ export default function ClientDetailPage() {
         <div className="colonne">
           <Carte
             titre={`Paires (${paires.length})`}
-            action={<Bouton taille="petit" onClick={() => setModale('paire')}>+ Paire</Bouton>}
+            action={<Bouton taille="petit" onClick={() => setModale('commande')}>+ Commande</Bouton>}
           >
             {paires.length === 0 ? (
               <Vide titre="Aucune paire enregistrée">
-                Ajoutez la première paire pour déclencher le suivi des soins.
+                Enregistrez une première commande pour déclencher le suivi.
               </Vide>
             ) : (
               <ul className="liste-paires">
                 {paires.map((p) => (
                   <li key={p.id} className="paire">
                     <div className="paire__principal">
-                      <h3>{p.modele_libelle}</h3>
+                      <h3>
+                        {p.modele_libelle}
+                        {p.mto === 1 && <Badge ton="fournisseur">MTO</Badge>}
+                      </h3>
                       <p className="paire__attributs">
-                        {[p.collection, p.type_patine, p.couleur, p.matiere, p.pointure && `T. ${p.pointure}`]
+                        {[p.collection, p.forme && `forme ${p.forme}`, p.type_patine, p.matiere,
+                          p.pointure && `T. ${p.pointure}`, p.couleur]
                           .filter(Boolean).join(' · ') || '—'}
                       </p>
                       <p className="paire__meta">
@@ -198,6 +176,11 @@ export default function ClientDetailPage() {
             <dl className="fiche">
               <div><dt>Téléphone</dt><dd>{client.telephone ?? '—'}</dd></div>
               <div><dt>Email</dt><dd>{client.email ?? '—'}</dd></div>
+              <div><dt>Anniversaire</dt><dd>{formatAnniversaire(client.date_anniversaire) ?? '—'}</dd></div>
+              <div>
+                <dt>Statut</dt>
+                <dd>{client.vip ? <Badge ton="vip">⭐ VIP</Badge> : 'Client'}</dd>
+              </div>
               <div><dt>Boutique référente</dt><dd>{client.boutique_referente_nom}</dd></div>
               <div><dt>Paires suivies</dt><dd>{paires.length}</dd></div>
               <div><dt>Rappels ouverts</dt><dd>{rappelsOuverts.length}</dd></div>
@@ -205,7 +188,12 @@ export default function ClientDetailPage() {
             {client.notes && <p className="fiche__notes">{client.notes}</p>}
           </Carte>
 
-          <Carte titre={`Rappels (${rappels.length})`}>
+          <Carte
+            titre={`Rappels (${rappels.length})`}
+            action={droits.modifiable
+              ? <Bouton taille="petit" onClick={() => setModale('rappel')}>+ Rappel</Bouton>
+              : null}
+          >
             {rappels.length === 0 ? (
               <Vide titre="Aucun rappel" />
             ) : (
@@ -217,10 +205,12 @@ export default function ClientDetailPage() {
                     <li key={r.id} className="liste-rappels__ligne">
                       <div>
                         <span className="liste-rappels__client">
-                          {LIBELLE_TYPE_RAPPEL[r.type]} — {formatDate(r.date_echeance)}
+                          <span className={`pastille pastille--${TON_TYPE_RAPPEL[r.type] ?? 'libre'}`} />
+                          {titreRappel(r)} — {formatDate(r.date_echeance)}
                         </span>
                         <span className="liste-rappels__detail">
-                          {r.modele_libelle ?? '—'} · {r.boutique_assignee_nom}
+                          {r.modele_libelle ?? r.boutique_assignee_nom}
+                          {r.recurrence === 'annuelle' ? ' · annuel' : ''}
                           {r.nb_reports > 0 ? ` · reporté ×${r.nb_reports}` : ''}
                         </span>
                         {ouvert && <span className={`etiquette etiquette--${echeance.niveau}`}>{echeance.texte}</span>}
@@ -242,30 +232,56 @@ export default function ClientDetailPage() {
         </div>
       </div>
 
-      {modale === 'paire' && (
-        <FormulairePaire
+      {modale === 'commande' && (
+        <FormulaireCommande
           client={client}
           onFermer={() => setModale(null)}
-          onCree={async (paire, rappel) => {
+          onCree={async ({ paires: creees, rappels: nouveaux }) => {
             setModale(null);
-            setMessage(`Paire « ${paire.modele_libelle} » ajoutée — rappel de soin créé pour le ${formatDate(rappel.date_echeance)}.`);
+            const fournisseurs = nouveaux.filter((r) => r.type === 'fournisseur').length;
+            setMessage(
+              `Commande enregistrée : ${creees.length} paire${creees.length > 1 ? 's' : ''}, `
+              + `${nouveaux.length} rappel${nouveaux.length > 1 ? 's' : ''} créé${nouveaux.length > 1 ? 's' : ''}`
+              + `${fournisseurs > 0 ? ` (dont ${fournisseurs} fournisseur pour les paires MTO)` : ''}.`,
+            );
             await charger();
           }}
         />
       )}
 
       {modale === 'edition' && (
-        <ModaleEditionClient
+        <FormulaireClient
           client={client}
           onFermer={() => setModale(null)}
-          onEnregistre={async () => { setModale(null); await charger(); }}
+          onEnregistre={async (reponse) => {
+            setModale(null);
+            if (reponse.rappels_vip?.length) {
+              setMessage(`Client VIP : ${reponse.rappels_vip.length} relance(s) annuelle(s) programmée(s).`);
+            } else if (reponse.rappels_vip_annules > 0) {
+              setMessage(`Statut VIP retiré : ${reponse.rappels_vip_annules} relance(s) annuelle(s) annulée(s).`);
+            }
+            await charger();
+          }}
+        />
+      )}
+
+      {modale === 'rappel' && (
+        <FormulaireRappel
+          client={client}
+          paires={paires}
+          onFermer={() => setModale(null)}
+          onCree={async (rappel) => {
+            setModale(null);
+            setMessage(`Rappel « ${titreRappel(rappel)} » créé pour le ${formatDate(rappel.date_echeance)}.`);
+            await charger();
+          }}
         />
       )}
 
       {modale?.soin && (
         <FormulaireSoin
           paire={modale.soin}
-          delaiMois={delaiMois}
+          delaiMois={delais.soin}
           onFermer={() => setModale(null)}
           onEnregistre={async (soin, rappelCloture) => {
             setModale(null);

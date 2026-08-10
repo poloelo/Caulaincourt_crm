@@ -5,7 +5,8 @@ import { useAuth } from '../auth/AuthContext.jsx';
 import { useReferentiel } from '../lib/ReferentielContext.jsx';
 import { Alerte, Badge, Bouton, Carte, Chargement, Modale, Champ, Vide } from '../components/ui.jsx';
 import {
-  LIBELLE_STATUT, LIBELLE_TYPE_RAPPEL, echeanceLisible, formatDate, formatNomClient,
+  LIBELLE_STATUT, LIBELLE_TYPE_RAPPEL, TON_TYPE_RAPPEL, echeanceLisible, formatDate,
+  formatNomClient, titreRappel,
 } from '../lib/format.js';
 
 function ModaleReport({ rappel, onFermer, onReporte }) {
@@ -29,7 +30,7 @@ function ModaleReport({ rappel, onFermer, onReporte }) {
   return (
     <Modale titre="Reporter le rappel" onFermer={onFermer}>
       <p className="modale__intro">
-        {formatNomClient(rappel)} — {rappel.modele_libelle ?? 'sans paire'}<br />
+        {formatNomClient(rappel)} — {rappel.modele_libelle ?? titreRappel(rappel)}<br />
         Échéance actuelle : <strong>{formatDate(rappel.date_echeance)}</strong>
         {rappel.nb_reports > 0 && ` · déjà reporté ${rappel.nb_reports} fois`}
       </p>
@@ -58,6 +59,7 @@ export default function RappelsPage() {
   const [filtres, setFiltres] = useState({ statut: 'a_traiter', type: '', boutique_id: '', q: '' });
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
+  const [message, setMessage] = useState(null);
   const [aReporter, setAReporter] = useState(null);
   const [enCours, setEnCours] = useState(null);
 
@@ -77,7 +79,14 @@ export default function RappelsPage() {
     setEnCours(rappel.id);
     setErreur(null);
     try {
-      await api.majRappel(rappel.id, { statut });
+      const { rappel_suivant: suivant } = await api.majRappel(rappel.id, { statut });
+      // Les rappels annuels (VIP) sont reconduits à la clôture : on le dit,
+      // sinon le rappel semble simplement disparaître de la file.
+      if (suivant) {
+        setMessage(
+          `Relance annuelle de ${formatNomClient(rappel)} reconduite au ${formatDate(suivant.date_echeance)}.`,
+        );
+      }
       await charger();
     } catch (e) {
       setErreur(e.message);
@@ -119,8 +128,12 @@ export default function RappelsPage() {
             <select value={filtres.type} onChange={(e) => setFiltres({ ...filtres, type: e.target.value })}>
               <option value="">Tous</option>
               <option value="soin">Soin</option>
+              <option value="fournisseur">Fournisseur (MTO)</option>
+              <option value="anniversaire">Anniversaire</option>
+              <option value="collection_hiver">Collection hiver</option>
+              <option value="collection_ete">Collection été</option>
               <option value="renouvellement">Renouvellement</option>
-              <option value="autre">Autre</option>
+              <option value="libre">Personnalisé</option>
             </select>
           </label>
 
@@ -150,6 +163,7 @@ export default function RappelsPage() {
       </Carte>
 
       <Alerte onFermer={() => setErreur(null)}>{erreur}</Alerte>
+      <Alerte ton="succes" onFermer={() => setMessage(null)}>{message}</Alerte>
 
       {rappels.length === 0 ? (
         <Vide titre="Aucun rappel sur ce filtre">
@@ -183,17 +197,26 @@ export default function RappelsPage() {
                       </div>
                     </td>
                     <td>
+                      {r.client_vip === 1 && <span className="etoile-vip" title="Client VIP">⭐</span>}
                       <Link to={`/clients/${r.client_id}`} className="lien-table">{formatNomClient(r)}</Link>
                       <div className="cellule__secondaire">{r.client_telephone ?? r.client_email ?? '—'}</div>
                     </td>
                     <td>
                       {r.modele_libelle ?? <em>—</em>}
+                      {r.mto === 1 && <Badge ton="fournisseur">MTO</Badge>}
                       <div className="cellule__secondaire">
-                        {[r.type_patine, r.couleur].filter(Boolean).join(' · ') || '—'}
+                        {[r.type_patine, r.forme && `forme ${r.forme}`].filter(Boolean).join(' · ')
+                          || (r.libelle ?? '—')}
                         {r.dernier_soin ? ` · dernier soin ${formatDate(r.dernier_soin)}` : ''}
                       </div>
                     </td>
-                    <td>{LIBELLE_TYPE_RAPPEL[r.type]}</td>
+                    <td>
+                      <span className="type-rappel">
+                        <span className={`pastille pastille--${TON_TYPE_RAPPEL[r.type] ?? 'libre'}`} />
+                        {LIBELLE_TYPE_RAPPEL[r.type]}
+                      </span>
+                      {r.recurrence === 'annuelle' && <div className="cellule__secondaire">annuel</div>}
+                    </td>
                     {estAdmin && <td>{r.boutique_assignee_nom}</td>}
                     <td>
                       <Badge ton={r.statut === 'a_traiter' ? 'ouvert' : r.statut === 'traite' ? 'succes' : 'neutre'}>

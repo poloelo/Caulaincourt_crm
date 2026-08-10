@@ -97,17 +97,27 @@ export default function ParametresPage() {
   const [etat, setEtat] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [message, setMessage] = useState(null);
-  const [delai, setDelai] = useState('');
+  const [delais, setDelais] = useState({ soin: '', fournisseur: '' });
+  const [dates, setDates] = useState({ collection_hiver_jour: '', collection_ete_jour: '' });
   const [modale, setModale] = useState(null);
 
   const charger = useCallback(async () => {
     try {
-      const [boutiques, utilisateurs, regles] = await Promise.all([
-        api.boutiques(), api.utilisateurs(), api.reglesRelance(),
+      const [boutiques, utilisateurs, regles, parametres] = await Promise.all([
+        api.boutiques(), api.utilisateurs(), api.reglesRelance(), api.parametres(),
       ]);
-      const globale = regles.regles.find((r) => r.scope_type === 'global');
-      setEtat({ boutiques: boutiques.boutiques, utilisateurs: utilisateurs.utilisateurs, regleGlobale: globale });
-      setDelai(String(globale?.delai_mois ?? 3));
+      const globales = Object.fromEntries(
+        regles.regles.filter((r) => r.scope_type === 'global').map((r) => [r.domaine, r.delai_mois]),
+      );
+      setEtat({ boutiques: boutiques.boutiques, utilisateurs: utilisateurs.utilisateurs });
+      setDelais({
+        soin: String(globales.soin ?? 3),
+        fournisseur: String(globales.fournisseur ?? 3),
+      });
+      setDates({
+        collection_hiver_jour: parametres.parametres.collection_hiver_jour ?? '09-01',
+        collection_ete_jour: parametres.parametres.collection_ete_jour ?? '03-01',
+      });
     } catch (e) {
       setErreur(e.message);
     }
@@ -115,12 +125,29 @@ export default function ParametresPage() {
 
   useEffect(() => { charger(); }, [charger]);
 
-  const enregistrerDelai = async (e) => {
+  const enregistrerDelais = async (e) => {
     e.preventDefault();
     setErreur(null);
     try {
-      await api.majRegleGlobale(Number(delai));
-      setMessage(`Délai de relance mis à jour : ${delai} mois. Les rappels déjà ouverts conservent leur échéance.`);
+      await api.majRegleGlobale(Number(delais.soin), 'soin');
+      await api.majRegleGlobale(Number(delais.fournisseur), 'fournisseur');
+      setMessage(
+        `Délais mis à jour : soin ${delais.soin} mois, fournisseur ${delais.fournisseur} mois. `
+        + 'Les rappels déjà ouverts conservent leur échéance.',
+      );
+      await charger();
+    } catch (err) {
+      setErreur(err.message);
+    }
+  };
+
+  // Les dates de collection sont saisies en JJ/MM et stockées en MM-JJ.
+  const enregistrerDates = async (e) => {
+    e.preventDefault();
+    setErreur(null);
+    try {
+      await api.majParametres(dates);
+      setMessage('Dates des relances de collection mises à jour. Les rappels déjà ouverts gardent leur échéance ; la nouvelle date s’appliquera à la reconduction suivante.');
       await charger();
     } catch (err) {
       setErreur(err.message);
@@ -152,15 +179,53 @@ export default function ParametresPage() {
       <Alerte onFermer={() => setErreur(null)}>{erreur}</Alerte>
       <Alerte ton="succes" onFermer={() => setMessage(null)}>{message}</Alerte>
 
-      <Carte titre="Règle de relance">
+      <Carte titre="Règles de relance">
         <p className="carte__intro">
-          Délai appliqué entre la date d’achat d’une paire et le rappel de soin
-          généré automatiquement. Une modification ne redate pas les rappels déjà
+          Délais appliqués entre la date d’achat d’une paire et le rappel généré
+          automatiquement : entretien pour une paire en stock, suivi fournisseur
+          pour une paire MTO. Une modification ne redate pas les rappels déjà
           ouverts : elle s’applique aux paires enregistrées ensuite.
         </p>
-        <form className="form-inline" onSubmit={enregistrerDelai}>
+        <form className="form-inline" onSubmit={enregistrerDelais}>
           <Champ label="Délai avant rappel de soin (mois)">
-            <input type="number" min="1" max="120" value={delai} onChange={(e) => setDelai(e.target.value)} required />
+            <input
+              type="number" min="1" max="120" required
+              value={delais.soin}
+              onChange={(e) => setDelais({ ...delais, soin: e.target.value })}
+            />
+          </Champ>
+          <Champ label="Délai avant rappel fournisseur (mois)">
+            <input
+              type="number" min="1" max="120" required
+              value={delais.fournisseur}
+              onChange={(e) => setDelais({ ...delais, fournisseur: e.target.value })}
+            />
+          </Champ>
+          <Bouton variante="primaire" type="submit">Enregistrer</Bouton>
+        </form>
+      </Carte>
+
+      <Carte titre="Relances des clients VIP">
+        <p className="carte__intro">
+          Dates auxquelles tombent chaque année les relances de collection des
+          clients VIP. La relance d’anniversaire, elle, suit la date de naissance
+          de chaque client. Ces dates s’appliquent aux rappels créés ensuite ;
+          les rappels ouverts gardent leur échéance.
+        </p>
+        <form className="form-inline" onSubmit={enregistrerDates}>
+          <Champ label="Collection hiver (MM-JJ)">
+            <input
+              pattern="\d{2}-\d{2}" placeholder="09-01" required
+              value={dates.collection_hiver_jour}
+              onChange={(e) => setDates({ ...dates, collection_hiver_jour: e.target.value })}
+            />
+          </Champ>
+          <Champ label="Collection été (MM-JJ)">
+            <input
+              pattern="\d{2}-\d{2}" placeholder="03-01" required
+              value={dates.collection_ete_jour}
+              onChange={(e) => setDates({ ...dates, collection_ete_jour: e.target.value })}
+            />
           </Champ>
           <Bouton variante="primaire" type="submit">Enregistrer</Bouton>
         </form>

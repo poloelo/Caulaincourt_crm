@@ -31,6 +31,47 @@ export function ajouterMois(dateIso, mois) {
   ].join('-');
 }
 
+const JOUR_MOIS = /^\d{2}-\d{2}$/;
+
+export function estJourMois(valeur) {
+  if (typeof valeur !== 'string' || !JOUR_MOIS.test(valeur)) return false;
+  const [m, j] = valeur.split('-').map(Number);
+  return m >= 1 && m <= 12 && j >= 1 && j <= 31;
+}
+
+/**
+ * Date 'YYYY-MM-DD' pour un jour/mois donné dans une année donnée, en ramenant
+ * le jour au dernier jour du mois s'il n'existe pas : un anniversaire au 29
+ * février tombe le 28 les années non bissextiles.
+ */
+export function dateDansAnnee(annee, jourMois) {
+  const [mois, jour] = jourMois.split('-').map(Number);
+  const dernierJour = new Date(Date.UTC(annee, mois, 0)).getUTCDate();
+  return [
+    String(annee).padStart(4, '0'),
+    String(mois).padStart(2, '0'),
+    String(Math.min(jour, dernierJour)).padStart(2, '0'),
+  ].join('-');
+}
+
+/**
+ * Prochaine occurrence d'un jour/mois ('MM-DD') à partir d'une date de
+ * référence incluse : l'année en cours si la date n'est pas encore passée,
+ * l'année suivante sinon.
+ */
+export function prochaineOccurrenceAnnuelle(jourMois, depuis) {
+  if (!estJourMois(jourMois)) throw new TypeError(`Jour/mois MM-JJ attendu, reçu: ${jourMois}`);
+  const reference = depuis ?? aujourdhui();
+  const annee = Number(reference.slice(0, 4));
+  const candidat = dateDansAnnee(annee, jourMois);
+  return candidat >= reference ? candidat : dateDansAnnee(annee + 1, jourMois);
+}
+
+/** Le lendemain d'une date ISO. */
+export function jourSuivant(dateIso) {
+  return new Date(Date.parse(`${dateIso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Nombre de jours entre deux dates ISO (b - a). Négatif si b est antérieure. */
 export function diffJours(a, b) {
   const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);

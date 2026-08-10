@@ -5,6 +5,8 @@ const LIENS = [
   { to: '/', libelle: 'Tableau de bord', exact: true },
   { to: '/rappels', libelle: 'Rappels' },
   { to: '/clients', libelle: 'Clients' },
+  { to: '/evenements', libelle: 'Événements / RDV' },
+  { to: '/stock', libelle: 'Stock' },
 ];
 
 export default function Layout() {

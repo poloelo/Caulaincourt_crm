@@ -6,7 +6,7 @@ import {
   decimalOptionnel,
 } from '../utils/validation.js';
 import { estAdmin, boutiqueDePortee, verifierEcritureBoutique } from '../middleware/auth.js';
-import { genererRappelSoin, calculerEcheanceSoin } from '../services/rappels.js';
+import { genererRappelPaire, calculerEcheanceSoin } from '../services/rappels.js';
 import { aujourdhui } from '../utils/dates.js';
 
 const router = Router();
@@ -33,11 +33,72 @@ function verifierEcriturePaire(req, paire) {
   }
 }
 
-// GET /api/paires — liste transverse (filtres boutique / client / collection)
+/**
+ * Normalise les champs d'une paire envoyés par le client HTTP.
+ * Partagé entre POST /api/paires et POST /api/commandes (qui en crée plusieurs
+ * d'un coup) pour que les deux chemins valident exactement la même chose.
+ */
+export function normaliserPaire(brut, { db = getDb() } = {}) {
+  const modeleId = entierOptionnel(brut?.modele_id, 'modele_id');
+  let modeleLibelle = texteOptionnel(brut?.modele_libelle, 'modele_libelle', { max: 200 });
+  let collection = texteOptionnel(brut?.collection, 'collection', { max: 80 });
+
+  // Le modèle vient du catalogue quand c'est possible ; le libellé libre reste
+  // accepté pour les pièces hors référentiel (anciennes collections, collabs).
+  if (modeleId !== null) {
+    const modele = db.prepare(`
+      SELECT m.nom, c.nom AS collection FROM modele m
+        JOIN collection c ON c.id = m.collection_id
+       WHERE m.id = ?
+    `).get(modeleId);
+    if (!modele) throw ApiError.badRequest('Modèle inconnu.');
+    modeleLibelle = modeleLibelle ?? modele.nom;
+    collection = collection ?? modele.collection;
+  }
+  if (!modeleLibelle) throw ApiError.badRequest('Indiquez un modèle (catalogue ou saisie libre).');
+
+  return {
+    modele_id: modeleId,
+    modele_libelle: modeleLibelle,
+    collection,
+    forme: texteOptionnel(brut?.forme, 'forme', { max: 80 }),
+    type_patine: texteOptionnel(brut?.type_patine, 'type_patine', { max: 80 }),
+    matiere: texteOptionnel(brut?.matiere, 'matiere', { max: 80 }),
+    pointure: texteOptionnel(brut?.pointure, 'pointure', { max: 10 }),
+    prix: decimalOptionnel(brut?.prix, 'prix'),
+    mto: brut?.mto ? 1 : 0,
+    notes: texteOptionnel(brut?.notes, 'notes'),
+  };
+}
+
+const INSERT_PAIRE = `
+  INSERT INTO paire (client_id, boutique_vente_id, commande_id, modele_id, modele_libelle,
+                     collection, forme, type_patine, matiere, pointure, prix, mto,
+                     date_achat, reference_shopify, notes)
+  VALUES (@client_id, @boutique_vente_id, @commande_id, @modele_id, @modele_libelle,
+          @collection, @forme, @type_patine, @matiere, @pointure, @prix, @mto,
+          @date_achat, @reference_shopify, @notes)
+`;
+
+/**
+ * Insère une paire et son rappel associé (soin, ou fournisseur si MTO).
+ * À appeler dans une transaction ouverte par l'appelant.
+ */
+export function creerPaireAvecRappel(donnees, boutiqueReferenteId, db = getDb()) {
+  const info = db.prepare(INSERT_PAIRE).run(donnees);
+  const paire = db.prepare('SELECT * FROM paire WHERE id = ?').get(info.lastInsertRowid);
+  const { rappel } = genererRappelPaire({ ...paire, boutique_referente_id: boutiqueReferenteId });
+  return { paire, rappel };
+}
+
+export { INSERT_PAIRE };
+
+// GET /api/paires — liste transverse (filtres boutique / client / collection / forme)
 router.get('/', asyncHandler(async (req, res) => {
   const boutiqueId = boutiqueDePortee(req);
   const clientId = entierOptionnel(req.query.client_id, 'client_id');
   const collection = texteOptionnel(req.query.collection, 'collection', { max: 80 });
+  const forme = texteOptionnel(req.query.forme, 'forme', { max: 80 });
   const limite = entierOptionnel(req.query.limite, 'limite', { min: 1, max: 500 }) ?? 100;
 
   const conditions = [];
@@ -45,6 +106,7 @@ router.get('/', asyncHandler(async (req, res) => {
   if (boutiqueId !== null) { conditions.push('p.boutique_vente_id = @boutique_id'); params.boutique_id = boutiqueId; }
   if (clientId !== null) { conditions.push('p.client_id = @client_id'); params.client_id = clientId; }
   if (collection !== null) { conditions.push('p.collection = @collection COLLATE NOCASE'); params.collection = collection; }
+  if (forme !== null) { conditions.push('p.forme = @forme COLLATE NOCASE'); params.forme = forme; }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const paires = getDb().prepare(`
@@ -76,10 +138,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 /**
- * POST /api/paires — ajout d'une paire à un client.
- * Effet de bord métier : création automatique du rappel de soin
- * (date_achat + délai de la règle de relance), assigné à la boutique
- * référente du client.
+ * POST /api/paires — ajout d'une paire isolée à un client.
+ * Pour une vente de plusieurs paires, préférer POST /api/commandes.
+ *
+ * Effet de bord métier : création automatique du rappel associé — soin à
+ * date_achat + délai, ou suivi fournisseur si la paire est en MTO.
  */
 router.post('/', asyncHandler(async (req, res) => {
   const db = getDb();
@@ -93,57 +156,19 @@ router.post('/', asyncHandler(async (req, res) => {
       ?? client.boutique_referente_id,
   );
 
-  // Le modèle vient du catalogue quand c'est possible ; le libellé libre reste
-  // accepté pour les pièces hors référentiel (anciennes collections, collabs).
-  const modeleId = entierOptionnel(req.body?.modele_id, 'modele_id');
-  let modeleLibelle = texteOptionnel(req.body?.modele_libelle, 'modele_libelle', { max: 200 });
-  let collection = texteOptionnel(req.body?.collection, 'collection', { max: 80 });
-
-  if (modeleId !== null) {
-    const modele = db.prepare(`
-      SELECT m.nom, c.nom AS collection FROM modele m
-        JOIN collection c ON c.id = m.collection_id
-       WHERE m.id = ?
-    `).get(modeleId);
-    if (!modele) throw ApiError.badRequest('Modèle inconnu.');
-    modeleLibelle = modeleLibelle ?? modele.nom;
-    collection = collection ?? modele.collection;
-  }
-  if (!modeleLibelle) throw ApiError.badRequest('Indiquez un modèle (catalogue ou saisie libre).');
-
   const donnees = {
+    ...normaliserPaire(req.body, { db }),
     client_id: client.id,
     boutique_vente_id: boutiqueVenteId,
-    modele_id: modeleId,
-    modele_libelle: modeleLibelle,
-    collection,
-    couleur: texteOptionnel(req.body?.couleur, 'couleur', { max: 80 }),
-    type_patine: texteOptionnel(req.body?.type_patine, 'type_patine', { max: 80 }),
-    matiere: texteOptionnel(req.body?.matiere, 'matiere', { max: 80 }),
-    pointure: texteOptionnel(req.body?.pointure, 'pointure', { max: 10 }),
-    prix: decimalOptionnel(req.body?.prix, 'prix'),
+    commande_id: entierOptionnel(req.body?.commande_id, 'commande_id'),
     date_achat: dateObligatoire(req.body?.date_achat ?? aujourdhui(), 'date_achat'),
     reference_shopify: texteOptionnel(req.body?.reference_shopify, 'reference_shopify', { max: 60 }),
-    notes: texteOptionnel(req.body?.notes, 'notes'),
   };
 
   // Paire + rappel dans la même transaction : pas de paire sans son rappel.
   const { paireId, rappel } = db.transaction(() => {
-    const info = db.prepare(`
-      INSERT INTO paire (client_id, boutique_vente_id, modele_id, modele_libelle, collection,
-                         couleur, type_patine, matiere, pointure, prix, date_achat,
-                         reference_shopify, notes)
-      VALUES (@client_id, @boutique_vente_id, @modele_id, @modele_libelle, @collection,
-              @couleur, @type_patine, @matiere, @pointure, @prix, @date_achat,
-              @reference_shopify, @notes)
-    `).run(donnees);
-
-    const creee = db.prepare('SELECT * FROM paire WHERE id = ?').get(info.lastInsertRowid);
-    const { rappel: r } = genererRappelSoin({
-      ...creee,
-      boutique_referente_id: client.boutique_referente_id,
-    });
-    return { paireId: info.lastInsertRowid, rappel: r };
+    const cree = creerPaireAvecRappel(donnees, client.boutique_referente_id, db);
+    return { paireId: cree.paire.id, rappel: cree.rappel };
   })();
 
   res.status(201).json({ paire: getPaire(paireId), rappel });
@@ -157,11 +182,12 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if ('modele_libelle' in req.body) maj.modele_libelle = texteObligatoire(req.body.modele_libelle, 'modele_libelle', { max: 200 });
   if ('modele_id' in req.body) maj.modele_id = entierOptionnel(req.body.modele_id, 'modele_id');
   if ('collection' in req.body) maj.collection = texteOptionnel(req.body.collection, 'collection', { max: 80 });
-  if ('couleur' in req.body) maj.couleur = texteOptionnel(req.body.couleur, 'couleur', { max: 80 });
+  if ('forme' in req.body) maj.forme = texteOptionnel(req.body.forme, 'forme', { max: 80 });
   if ('type_patine' in req.body) maj.type_patine = texteOptionnel(req.body.type_patine, 'type_patine', { max: 80 });
   if ('matiere' in req.body) maj.matiere = texteOptionnel(req.body.matiere, 'matiere', { max: 80 });
   if ('pointure' in req.body) maj.pointure = texteOptionnel(req.body.pointure, 'pointure', { max: 10 });
   if ('prix' in req.body) maj.prix = decimalOptionnel(req.body.prix, 'prix');
+  if ('mto' in req.body) maj.mto = req.body.mto ? 1 : 0;
   if ('date_achat' in req.body) maj.date_achat = dateObligatoire(req.body.date_achat, 'date_achat');
   if ('reference_shopify' in req.body) maj.reference_shopify = texteOptionnel(req.body.reference_shopify, 'reference_shopify', { max: 60 });
   if ('notes' in req.body) maj.notes = texteOptionnel(req.body.notes, 'notes');
