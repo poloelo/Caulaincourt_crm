@@ -1,0 +1,54 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
+import { ReferentielProvider } from './lib/ReferentielContext.jsx';
+import Layout from './components/Layout.jsx';
+import { Chargement } from './components/ui.jsx';
+import ConnexionPage from './pages/ConnexionPage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
+import RappelsPage from './pages/RappelsPage.jsx';
+import ClientsPage from './pages/ClientsPage.jsx';
+import ClientDetailPage from './pages/ClientDetailPage.jsx';
+import ParametresPage from './pages/ParametresPage.jsx';
+
+function RouteProtegee({ children, adminSeulement = false }) {
+  const { utilisateur, chargement, estAdmin } = useAuth();
+  if (chargement) return <Chargement texte="Ouverture de la session…" />;
+  if (!utilisateur) return <Navigate to="/connexion" replace />;
+  if (adminSeulement && !estAdmin) return <Navigate to="/" replace />;
+  return children;
+}
+
+function Routage() {
+  return (
+    <Routes>
+      <Route path="/connexion" element={<ConnexionPage />} />
+      <Route
+        element={(
+          <RouteProtegee>
+            <ReferentielProvider>
+              <Layout />
+            </ReferentielProvider>
+          </RouteProtegee>
+        )}
+      >
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/rappels" element={<RappelsPage />} />
+        <Route path="/clients" element={<ClientsPage />} />
+        <Route path="/clients/:id" element={<ClientDetailPage />} />
+        <Route
+          path="/parametres"
+          element={<RouteProtegee adminSeulement><ParametresPage /></RouteProtegee>}
+        />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Routage />
+    </AuthProvider>
+  );
+}
