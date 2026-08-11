@@ -5,8 +5,16 @@ import { useReferentiel } from '../lib/ReferentielContext.jsx';
 import { Alerte, Bouton, Champ, Modale } from './ui.jsx';
 import { dateDuJour, formatPrix } from '../lib/format.js';
 
+// Identifiant de ligne, utilisé comme seule clé React.
+// Volontairement pas `crypto.randomUUID()` : cette API n'existe que dans un
+// contexte sécurisé (HTTPS ou localhost). Le front étant servi en HTTP simple
+// sur le réseau de la boutique, elle vaut `undefined` depuis tout poste autre
+// que celui qui héberge le serveur, et le formulaire plantait au montage.
+// Un compteur suffit : la clé n'a besoin d'être unique que dans ce composant.
+let compteurLignes = 0;
+
 const ligneVide = () => ({
-  cle: crypto.randomUUID(),
+  cle: `ligne-${(compteurLignes += 1)}`,
   collection_id: '',
   modele_id: '',
   modele_libelle: '',

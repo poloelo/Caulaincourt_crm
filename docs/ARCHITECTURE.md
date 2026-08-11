@@ -113,11 +113,15 @@ alimentent trois tables :
   attribut propre. Une table par axe n'apporterait aucune contrainte
   supplémentaire et triplerait le code de lecture.
 
-Ces axes ne sont pas encore posés sur la paire : le site les expose comme
-filtres de catalogue, pas comme caractéristiques d'un modèle donné, et rien dans
-le CSV ne dit que le modèle « Boston » est monté sur la forme « Bonaparte ».
-Ajouter `paire.forme` / `paire.construction` sera trivial (deux colonnes, la
-liste de valeurs existe déjà) le jour où la donnée sera fiable.
+L'axe `forme` **est posé sur la paire** depuis la migration 002 :
+`paire.forme` est saisie à la commande via un menu déroulant alimenté par la
+taxonomie de la collection du modèle choisi, et sert de filtre sur la liste
+clients. Elle a remplacé `paire.couleur` (voir `DECISIONS.md` #7).
+
+L'axe `construction` reste, lui, un simple filtre de catalogue : rien dans le
+CSV ne dit sur quelle construction un modèle donné est monté. L'ajouter sur la
+paire sera trivial (une colonne, la liste de valeurs est déjà seedée) le jour où
+la donnée sera fiable.
 
 ### Paires
 
@@ -161,10 +165,16 @@ Points structurants :
   statut** : il décale `date_echeance` et incrémente `nb_reports`, le rappel
   restant ouvert. Un rappel reporté trois fois est un signal métier (client
   injoignable, relance mal calibrée) que le compteur rend visible.
-- **Un seul rappel ouvert par paire et par type** pour les types attachés à une
-  paire, et **un seul rappel annuel ouvert par client et par type** pour les
+- **Un seul rappel ouvert par paire et par type** pour les rappels *rattachés à
+  une paire*, et **un seul rappel annuel ouvert par client et par type** pour les
   relances VIP. Deux index uniques partiels tiennent ces invariants au niveau de
-  la base, y compris en cas de double soumission :
+  la base, y compris en cas de double soumission.
+
+  Attention à la portée exacte du premier : il est conditionné à
+  `paire_id IS NOT NULL`. Un rappel `soin` créé **sans paire** — ce que l'API
+  autorise aujourd'hui — échappe donc à la contrainte, et rien n'empêche d'en
+  ouvrir plusieurs pour le même client. Ce cas est signalé dans `AUDIT.md` ;
+  l'invariant ne couvre que les rappels effectivement attachés à une paire :
   ```sql
   CREATE UNIQUE INDEX idx_rappel_paire_unique_ouvert ON rappel(paire_id, type)
     WHERE statut = 'a_traiter' AND paire_id IS NOT NULL

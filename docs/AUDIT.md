@@ -13,13 +13,43 @@ prise pour argent comptant. Plusieurs constats ci-dessous ont été **vérifiés
 exécutant l'API** contre une base jetable, pas seulement par lecture — les
 transcriptions sont incluses.
 
-Repères : `npm test` → 61/61 ; `npm run build` → OK.
+Repères à la rédaction : `npm test` → 61/61 ; `npm run build` → OK.
 
 | Sévérité | Nombre |
 | --- | --- |
 | Bloquant | 4 |
 | Gênant | 10 |
 | Cosmétique | 3 |
+
+---
+
+## État au 11 août 2026
+
+Passe de correction des quatre bloquants et du nettoyage sans arbitrage requis.
+`npm test` → **69/69** (8 tests ajoutés sur la modification d'une paire).
+
+| Constat | État |
+| --- | --- |
+| Saisie de commande hors poste serveur | **corrigé** — compteur local au lieu de `crypto.randomUUID` |
+| Modifier une paire ne resynchronise aucun rappel | **corrigé** — `resynchroniserRappelPaire`, 8 tests, script de rattrapage |
+| `SEED_DEMO` activé par défaut | **corrigé** — opt-in strict `=== 'true'` |
+| Écran Clients plafonné à 50 | **corrigé** — `limite`/`offset` câblés, navigation de pages |
+| `couleur` retiré à moitié | **corrigé** — migration 004, valeurs archivées dans les notes |
+| Indicateurs dashboard jamais lus | **corrigé** — tuile « Soins réalisés », compteurs traités/ignorés/à venir |
+| CA du dashboard mal nommé | **corrigé** — « valeur des paires vendues », mention explicite du périmètre |
+| Deux passages de doc divergents | **corrigé** — `ARCHITECTURE.md`, `DECISIONS.md` #7, `.env.example`, `README.md` |
+| Rappel/événement, cycle de vie des événements | **en attente d'arbitrage** (options 1 / 2, voir ci-dessous) |
+| Cloisonnement en lecture | **en attente d'arbitrage** |
+| Absence de `vente_produit` | **reporté** — sera traité comme demande séparée |
+| Rappel `soin` sans paire, type `autre`, délai fournisseur, reports multiples | **non traité** dans cette passe |
+
+Une conséquence à surveiller, née de la correction du bloquant n° 2 : le rappel
+de soin d'une paire MTO réceptionnée est calculé depuis `date_achat + délai`,
+c'est-à-dire depuis la date de **commande**. Une paire commandée il y a plus que
+le délai de soin voit donc son rappel d'entretien naître déjà en retard. C'est le
+comportement demandé, et il est cohérent avec les paires en stock ; s'il s'avère
+gênant en boutique, le point de bascule est le paramètre `dateReference` de
+`genererRappelPaire`, où passer la date de réception suffirait.
 
 ---
 

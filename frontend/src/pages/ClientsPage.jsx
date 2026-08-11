@@ -7,6 +7,13 @@ import { Alerte, Badge, Bouton, Carte, Chargement, Vide } from '../components/ui
 import FormulaireClient from '../components/FormulaireClient.jsx';
 import { formatAnniversaire, formatDate } from '../lib/format.js';
 
+/**
+ * Taille de page. L'API plafonne de toute façon la liste (50 par défaut, 200
+ * au maximum) : sans pagination câblée, le fichier client devenait
+ * silencieusement inaccessible au-delà de la première page.
+ */
+const PAR_PAGE = 50;
+
 export default function ClientsPage() {
   const { estAdmin } = useAuth();
   const { boutiques, collections } = useReferentiel();
@@ -14,6 +21,7 @@ export default function ClientsPage() {
   const [filtres, setFiltres] = useState({
     q: '', portee: 'ma_boutique', boutique_id: '', vip: '', modele: '', forme: '',
   });
+  const [offset, setOffset] = useState(0);
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [nouveau, setNouveau] = useState(false);
@@ -26,7 +34,7 @@ export default function ClientsPage() {
     return [...ensemble].sort((a, b) => a.localeCompare(b, 'fr'));
   }, [collections]);
 
-  const charger = useCallback(async (courants) => {
+  const charger = useCallback(async (courants, decalage) => {
     try {
       const params = {
         q: courants.q,
@@ -34,6 +42,10 @@ export default function ClientsPage() {
         vip: courants.vip,
         modele: courants.modele,
         forme: courants.forme,
+        limite: PAR_PAGE,
+        // `offset: 0` serait retiré par le sérialiseur de paramètres, qui écarte
+        // les valeurs vides — l'API prend 0 par défaut, c'est équivalent.
+        offset: decalage || '',
       };
       if (estAdmin && courants.boutique_id) params.boutique_id = courants.boutique_id;
       setDonnees(await api.clients(params));
@@ -44,12 +56,23 @@ export default function ClientsPage() {
 
   // Debounce : la recherche part 300 ms après la dernière frappe.
   useEffect(() => {
-    const t = setTimeout(() => charger(filtres), 300);
+    const t = setTimeout(() => charger(filtres, offset), 300);
     return () => clearTimeout(t);
-  }, [filtres, charger]);
+  }, [filtres, offset, charger]);
 
-  const maj = (champ) => (e) => setFiltres({ ...filtres, [champ]: e.target.value });
+  // Tout changement de filtre ramène à la première page : rester à l'offset 300
+  // après avoir restreint la recherche afficherait une liste vide sans raison
+  // visible.
+  const majFiltres = (modifications) => {
+    setOffset(0);
+    setFiltres((actuels) => ({ ...actuels, ...modifications }));
+  };
+  const maj = (champ) => (e) => majFiltres({ [champ]: e.target.value });
   const filtreActif = filtres.vip !== '' || filtres.modele !== '' || filtres.forme !== '';
+
+  const debut = donnees && donnees.clients.length > 0 ? offset + 1 : 0;
+  const fin = donnees ? offset + donnees.clients.length : 0;
+  const pagine = donnees !== null && donnees.total > donnees.clients.length;
 
   return (
     <div className="page">
@@ -125,7 +148,7 @@ export default function ClientsPage() {
           {filtreActif && (
             <Bouton
               taille="petit"
-              onClick={() => setFiltres({ ...filtres, vip: '', modele: '', forme: '' })}
+              onClick={() => majFiltres({ vip: '', modele: '', forme: '' })}
             >
               Effacer les filtres
             </Bouton>
@@ -137,7 +160,15 @@ export default function ClientsPage() {
 
       {!donnees ? <Chargement /> : donnees.clients.length === 0 ? (
         <Vide titre="Aucun client trouvé">
-          {filtres.portee === 'ma_boutique' && !estAdmin
+          {offset > 0 ? (
+            <>
+              Cette page est vide — la liste s’est raccourcie depuis son affichage.
+              {' '}
+              <button type="button" className="lien-table" onClick={() => setOffset(0)}>
+                Revenir au début
+              </button>
+            </>
+          ) : filtres.portee === 'ma_boutique' && !estAdmin
             ? 'Essayez d’élargir le périmètre à toutes les boutiques.'
             : 'Ajustez votre recherche ou créez un nouveau client.'}
         </Vide>
@@ -181,6 +212,28 @@ export default function ClientsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {pagine && (
+        <div className="pagination">
+          <Bouton
+            taille="petit"
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - PAR_PAGE))}
+          >
+            ← Précédents
+          </Bouton>
+          <span className="pagination__position">
+            {debut}–{fin} sur {donnees.total}
+          </span>
+          <Bouton
+            taille="petit"
+            disabled={fin >= donnees.total}
+            onClick={() => setOffset(offset + PAR_PAGE)}
+          >
+            Suivants →
+          </Bouton>
         </div>
       )}
 

@@ -69,7 +69,7 @@ export default function FormulaireSoin({ paire, delaiMois, onFermer, onEnregistr
       <p className="modale__intro">
         {paire.modele_libelle}
         {paire.type_patine ? ` · ${paire.type_patine}` : ''}
-        {paire.couleur ? ` · ${paire.couleur}` : ''}
+        {paire.forme ? ` · forme ${paire.forme}` : ''}
         <br />
         Achetée le {formatDate(paire.date_achat)}
       </p>

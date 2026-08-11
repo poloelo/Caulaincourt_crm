@@ -25,8 +25,8 @@ const REFERENTIELS = {
     'Suède', 'Bookbinder', 'Toile', 'Cuir tressé'],
   type_soin: ['Nettoyage', 'Nourrissage / crème', 'Cirage / glaçage', 'Reprise de patine',
     'Imperméabilisation', 'Ressemelage', 'Réparation', 'Entretien complet'],
-  couleur: ['Noir', 'Marron', 'Dark brown', 'Cognac', 'Sigaro', 'Navy', 'Taupe', 'Bordeaux',
-    'Whisky', 'Gris', 'Blanc', 'Écru', 'Vert militaire'],
+  // Pas d'axe « couleur » : remplacé par la forme (DECISIONS.md #7), retiré
+  // pour de bon par la migration 004.
 };
 
 function upsertCollections(db, catalogue) {

@@ -27,6 +27,10 @@ export const config = {
   delaiFournisseurMoisParDefaut: Number(process.env.DELAI_FOURNISSEUR_MOIS ?? 3),
   seed: {
     motDePasseDemo: process.env.SEED_PASSWORD ?? 'caulaincourt',
-    jeuDeDonnees: process.env.SEED_DEMO !== 'false',
+    // Opt-in strict : le jeu de démonstration crée 30 clients fictifs aux noms
+    // plausibles, indiscernables de vrais clients une fois la saisie commencée.
+    // Il ne doit s'activer que si on l'a explicitement demandé — c'est ce
+    // qu'annoncent le README et .env.example.
+    jeuDeDonnees: process.env.SEED_DEMO === 'true',
   },
 };

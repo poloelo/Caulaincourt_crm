@@ -139,6 +139,15 @@ a { color: inherit; }
 /* --- Tableaux ------------------------------------------------------------ */
 
 .table-conteneur { overflow-x: auto; margin: 0 -.35rem; }
+
+.pagination {
+  display: flex; align-items: center; justify-content: center; gap: 1rem;
+  padding: .85rem 0 .2rem;
+}
+.pagination__position {
+  font-size: .82rem; color: var(--encre-tres-douce); font-variant-numeric: tabular-nums;
+}
+
 .table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .table th {
   text-align: left; font-weight: 600; font-size: .74rem; letter-spacing: .06em;

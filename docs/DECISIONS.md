@@ -201,15 +201,20 @@ fonction est déjà idempotente ; il n'y a qu'à l'appeler.
 profit d'un champ **forme** (le *last*) en liste déroulante, alimenté par
 `collection_taxonomie` et filtré par la collection du modèle choisi.
 
-**Ce qui a été fait de la donnée existante.** La colonne `paire.couleur` est
-**conservée**. Les 15 paires du jeu de démonstration — et toutes celles saisies
-avant cette évolution — la portent, et une migration qui la supprimerait
-détruirait cette information sans rien apporter. Elle n'est plus saisie ni
-proposée, mais elle reste affichée dans la fiche client quand elle existe, en
-fin de ligne d'attributs.
+**Ce qui a été fait de la donnée existante.** Cette décision a d'abord été
+appliquée à moitié : la colonne `paire.couleur` était conservée, mais l'API ne
+l'acceptait plus en écriture — aucune paire créée depuis ne pouvait donc en
+porter, pendant que les 13 valeurs de référence continuaient d'être seedées et
+servies, et que deux écrans continuaient de l'afficher. Une donnée morte qui a
+l'air vivante finit par être « réparée » par quelqu'un qui croit à un oubli, ce
+qui aurait annulé la décision.
 
-Le référentiel `ref_valeur` d'axe `couleur` reste en base pour la même raison ;
-il n'est simplement plus servi à un formulaire.
+La **migration 004** termine le retrait sans rien perdre : la couleur des paires
+qui en portaient une (bases antérieures à la migration 002, où la saisie était
+encore possible) est recopiée dans `paire.notes` sous la forme
+« Couleur (archivée) : Cognac » — l'endroit où un vendeur ira la chercher —
+avant que la colonne ne soit supprimée. L'axe `couleur` de `ref_valeur` est
+retiré, et le `CHECK` de la table resserré pour qu'il ne puisse pas revenir.
 
 **Pourquoi la forme n'était pas déjà là.** `ARCHITECTURE.md` l'annonçait comme
 évolution prévue : la taxonomie était seedée depuis le catalogue JSON mais rien

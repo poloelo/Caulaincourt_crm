@@ -50,13 +50,16 @@ docker compose up --build # front sur http://localhost:8080
 Au premier démarrage sur une base vierge, l'API joue les migrations **et** le
 seed du référentiel (160 modèles, 5 collections, 4 boutiques, comptes initiaux).
 
-`SEED_DEMO=true` ajoute en plus un jeu de démonstration représentatif : 30
+`SEED_DEMO=true` — et uniquement cette valeur explicite — ajoute un jeu de
+démonstration représentatif : 30
 clients aux noms plausibles répartis inégalement sur les 4 boutiques, 8 VIP avec
 anniversaires étalés sur l'année, des commandes de 1 à 3 paires dans les 5
 collections dont 4 en MTO, des rappels à tous les stades (en retard, du jour, à
 venir, traités, reportés), des événements sur les trois niveaux de visibilité,
 du stock avec quelques références sous seuil et une note d'organisation par
-boutique. Pratique pour une démo, à laisser à `false` en usage réel.
+boutique. Pratique pour une démo ; le défaut est **désactivé**, et il doit le
+rester en usage réel — les noms sont plausibles, et deviennent indiscernables
+des vrais clients une fois la saisie commencée.
 
 Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 
@@ -74,7 +77,8 @@ Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 | `npm run migrate` | Applique les migrations SQL en attente |
 | `npm run seed` | Migrations + référentiel + comptes (+ démo) — idempotent |
 | `npm run db:reset` | **Supprime** la base et rejoue tout |
-| `npm test` | Tests unitaires + tests d'API (61 tests) |
+| `npm run rappels:resync` | Diagnostique les rappels désynchronisés (`-- --appliquer` pour réparer) |
+| `npm test` | Tests unitaires + tests d'API (69 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
 
 ---

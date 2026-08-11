@@ -51,6 +51,22 @@ export function calculerEcheanceSoin(paire, dateReference = paire.date_achat) {
   return { dateEcheance: ajouterMois(dateReference, delai), delaiMois: delai };
 }
 
+/** Type de rappel qu'une paire doit porter, selon qu'elle est en stock ou MTO. */
+export const typeRappelAttendu = (paire) => (paire.mto ? 'fournisseur' : 'soin');
+
+/**
+ * Échéance du rappel d'une paire, dans le domaine correspondant à sa nature.
+ * Généralise `calculerEcheanceSoin` au suivi fournisseur des paires MTO.
+ */
+export function calculerEcheancePaire(paire, dateReference = paire.date_achat) {
+  const delai = resoudreDelaiMois({
+    domaine: typeRappelAttendu(paire),
+    collection: paire.collection,
+    typePatine: paire.type_patine,
+  });
+  return { dateEcheance: ajouterMois(dateReference, delai), delaiMois: delai };
+}
+
 export function rappelOuvertPourPaire(paireId, type = 'soin') {
   return getDb().prepare(`
     SELECT * FROM rappel WHERE paire_id = ? AND type = ? AND statut = 'a_traiter'
@@ -148,6 +164,86 @@ export function cloturerRappelApresSoin(soin, utilisateurId) {
   `).run(soin.date_realisee, utilisateurId ?? null, soin.type_soin, soin.date_realisee, ouvert.id);
 
   return getRappel(ouvert.id);
+}
+
+/** Clôt un rappel ouvert en journalisant la raison dans son commentaire. */
+function cloturerRappel(rappel, statut, raison, utilisateurId = null) {
+  getDb().prepare(`
+    UPDATE rappel
+       SET statut = ?,
+           cloture_le = ?,
+           cloture_par = ?,
+           commentaire = TRIM(IFNULL(commentaire, '') || ' — ' || ?),
+           updated_at = datetime('now')
+     WHERE id = ?
+  `).run(statut, aujourdhui(), utilisateurId, raison, rappel.id);
+  return getRappel(rappel.id);
+}
+
+/**
+ * Remet le rappel d'une paire en accord avec l'état de la paire, après une
+ * modification.
+ *
+ * Créer une paire génère le bon rappel ; la *modifier* ne le faisait pas, si
+ * bien qu'une paire MTO livrée gardait son rappel fournisseur et n'obtenait
+ * jamais de rappel de soin — elle sortait définitivement du suivi d'entretien,
+ * sans erreur ni trace. C'est ce trou que cette fonction ferme.
+ *
+ * Trois situations, distinguées par les drapeaux passés par l'appelant :
+ *
+ *   - `mto` bascule de vrai à faux (la paire commandée est arrivée et repart au
+ *     pied du client) : le suivi fournisseur a atteint son but, il est clos en
+ *     « traité » ; le rappel de soin est créé ;
+ *   - `mto` bascule de faux à vrai (correction d'une saisie : la paire était en
+ *     fabrication depuis le début) : le rappel de soin n'avait pas lieu d'être,
+ *     il est clos en « ignoré » ; le suivi fournisseur est créé ;
+ *   - `date_achat` corrigée : le rappel ouvert est redaté depuis la nouvelle
+ *     date, sans changer de type ni de statut.
+ *
+ * Un rappel déjà clôturé n'est jamais rouvert : corriger la date d'achat d'une
+ * paire dont le soin a été fait ne doit pas ressusciter une relance traitée.
+ *
+ * @param {object} paire      la paire APRÈS mise à jour, avec `boutique_referente_id`
+ * @param {object} changement `{ mtoModifie, dateAchatModifiee, utilisateurId }`
+ * @returns {{ clos: object|null, cree: object|null, redate: object|null }}
+ */
+export function resynchroniserRappelPaire(paire, {
+  mtoModifie = false, dateAchatModifiee = false, utilisateurId = null,
+} = {}) {
+  const resultat = { clos: null, cree: null, redate: null };
+  if (!mtoModifie && !dateAchatModifiee) return resultat;
+
+  const attendu = typeRappelAttendu(paire);
+  const obsolete = attendu === 'soin' ? 'fournisseur' : 'soin';
+
+  if (mtoModifie) {
+    const aClore = rappelOuvertPourPaire(paire.id, obsolete);
+    if (aClore) {
+      resultat.clos = obsolete === 'fournisseur'
+        ? cloturerRappel(aClore, 'traite', 'clôturé : la paire MTO a été réceptionnée', utilisateurId)
+        : cloturerRappel(aClore, 'ignore', 'ignoré : la paire est passée en fabrication sur commande (MTO)', utilisateurId);
+    }
+  }
+
+  const ouvert = rappelOuvertPourPaire(paire.id, attendu);
+
+  if (!ouvert) {
+    // On ne crée un rappel que sur un changement de nature de la paire : une
+    // simple correction de date ne doit pas en faire réapparaître un que
+    // l'équipe a déjà traité ou ignoré.
+    if (mtoModifie) resultat.cree = genererRappelPaire(paire).rappel;
+    return resultat;
+  }
+
+  if (dateAchatModifiee) {
+    const { dateEcheance } = calculerEcheancePaire(paire);
+    getDb().prepare(`
+      UPDATE rappel SET date_echeance = ?, updated_at = datetime('now') WHERE id = ?
+    `).run(dateEcheance, ouvert.id);
+    resultat.redate = getRappel(ouvert.id);
+  }
+
+  return resultat;
 }
 
 // --- Rappels annuels des clients VIP ---------------------------------------
