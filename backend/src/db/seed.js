@@ -5,7 +5,7 @@ import { getDb } from './index.js';
 import { runMigrations } from './migrate.js';
 import { config, BACKEND_ROOT } from '../config.js';
 import { parseCsv, parsePrix } from '../utils/csv.js';
-import { seedDemo } from './demo.js';
+import { seedDemo, MARQUEURS_DEMO } from './demo.js';
 
 const DATA_DIR = path.join(BACKEND_ROOT, 'data');
 
@@ -192,6 +192,20 @@ export function runSeed({ silencieux = false } = {}) {
     console.log('[seed] démo          :', resultat.demo.ignore === true ? 'désactivée' : resultat.demo);
     if (!resultat.demo.ignore) {
       console.log(`[seed] connexion     : admin@caulaincourt.paris / ${config.seed.motDePasseDemo}`);
+    }
+
+    // Le seed n'écrit que des INSERT : désactiver la démo n'enlève pas ce qui a
+    // été créé par un seed précédent. Sans ce rappel, on relance le seed en
+    // s'attendant à ce que les clients fictifs disparaissent, et on ne comprend
+    // pas pourquoi ils sont toujours là.
+    if (!config.seed.jeuDeDonnees) {
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM client WHERE email LIKE ?')
+        .get(`%${MARQUEURS_DEMO.SUFFIXE_EMAIL}`);
+      if (n > 0) {
+        console.log(`[seed] ⚠ ${n} client(s) de démonstration sont déjà en base.`);
+        console.log('[seed]   Le seed n’en crée plus, mais il ne supprime rien.');
+        console.log('[seed]   Pour les retirer : npm run demo:purge');
+      }
     }
   }
   return resultat;

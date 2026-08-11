@@ -369,6 +369,23 @@ function seedNotes(db, boutiques) {
   return nb;
 }
 
+/**
+ * Exposé pour le nettoyage (`purge-demo.js`), qui doit pouvoir reconnaître ce
+ * que ce fichier a écrit. Une seule source de vérité : ajouter un article ou un
+ * événement ici le rend automatiquement reconnaissable par la purge.
+ *
+ * `SUFFIXE_EMAIL_DEMO` est le marqueur des clients de démonstration.
+ * `example.com` est réservé par la RFC 2606 : aucun vrai client ne peut en
+ * avoir un, ce qui en fait un critère sûr.
+ */
+export const MARQUEURS_DEMO = {
+  SUFFIXE_EMAIL: '@example.com',
+  ARTICLES_STOCK,
+  QUANTITES_STOCK,
+  EVENEMENTS,
+  NOTES_BOUTIQUE,
+};
+
 export function seedDemo(db, referentiels) {
   const boutiques = db.prepare('SELECT id, nom FROM boutique ORDER BY id').all();
   const clients = seedClients(db, boutiques, referentiels);
