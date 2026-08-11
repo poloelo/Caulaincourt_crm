@@ -63,6 +63,13 @@ des vrais clients une fois la saisie commencée.
 
 Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 
+> **Le seed est additif : il n'écrit que des `INSERT`, jamais de `DELETE`.** Sur
+> une base déjà seedée avec la démo activée, repasser `SEED_DEMO` à `false` et
+> rejouer le seed n'enlève pas les clients fictifs déjà créés — le seed vous le
+> signale et vous renvoie vers `npm run demo:purge`, qui les retire (avec leurs
+> commandes, paires, soins et rappels) sans toucher aux vraies données. Si la
+> base ne contient encore rien de réel, `npm run db:reset` est plus direct.
+
 > Les images Docker n'ont pas pu être construites dans l'environnement de
 > développement utilisé (pas de daemon Docker) ; les fichiers `Dockerfile` /
 > `docker-compose.yml` sont fournis mais le build reste à valider chez vous.
@@ -78,6 +85,7 @@ Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 | `npm run seed` | Migrations + référentiel + comptes (+ démo) — idempotent |
 | `npm run db:reset` | **Supprime** la base et rejoue tout |
 | `npm run rappels:resync` | Diagnostique les rappels désynchronisés (`-- --appliquer` pour réparer) |
+| `npm run demo:purge` | Retire le jeu de démonstration d'une base en service (`-- --appliquer`) |
 | `npm test` | Tests unitaires + tests d'API (69 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
 
