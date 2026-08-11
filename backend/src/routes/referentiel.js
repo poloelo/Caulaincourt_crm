@@ -48,9 +48,9 @@ router.get('/collections', asyncHandler(async (_req, res) => {
   });
 }));
 
-// GET /api/referentiel/valeurs — patines, matières, types de soin, couleurs
+// GET /api/referentiel/valeurs — patines, matières, types de soin
 router.get('/valeurs', asyncHandler(async (req, res) => {
-  const axe = valeurParmi(req.query.axe, 'axe', ['patine', 'matiere', 'type_soin', 'couleur'],
+  const axe = valeurParmi(req.query.axe, 'axe', ['patine', 'matiere', 'type_soin'],
     { obligatoire: false });
   const lignes = getDb().prepare(`
     SELECT axe, valeur FROM ref_valeur

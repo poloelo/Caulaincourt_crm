@@ -39,7 +39,6 @@ export function ReferentielProvider({ children }) {
     patines: etat.valeurs.patine ?? [],
     matieres: etat.valeurs.matiere ?? [],
     typesSoin: etat.valeurs.type_soin ?? [],
-    couleurs: etat.valeurs.couleur ?? [],
     modeleParId: (id) => etat.modeles.find((m) => m.id === Number(id)) ?? null,
   }), [etat]);
 

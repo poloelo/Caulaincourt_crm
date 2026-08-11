@@ -26,70 +26,91 @@ function Histogramme({ donnees }) {
   if (donnees.length === 0) return <Vide titre="Aucune vente sur les 12 derniers mois" />;
   const max = Math.max(...donnees.map((d) => d.nb), 1);
   return (
-    <div className="histo">
-      {donnees.map((d) => (
-        <div className="histo__colonne" key={d.mois} title={`${d.nb} paire(s) — ${formatPrix(d.ca)}`}>
-          <div className="histo__barre" style={{ height: `${Math.max((d.nb / max) * 100, 4)}%` }} />
-          <span className="histo__label">{d.mois.slice(5)}/{d.mois.slice(2, 4)}</span>
-        </div>
-      ))}
-    </div>
+    <>
+      <div className="histo">
+        {donnees.map((d) => (
+          <div
+            className="histo__colonne"
+            key={d.mois}
+            title={`${d.nb} paire(s) — ${formatPrix(d.ca)} de paires vendues`}
+          >
+            <div className="histo__barre" style={{ height: `${Math.max((d.nb / max) * 100, 4)}%` }} />
+            <span className="histo__label">{d.mois.slice(5)}/{d.mois.slice(2, 4)}</span>
+          </div>
+        ))}
+      </div>
+      {/* Les soins n'ont pas de prix et le stock n'a pas de mouvements : ce
+          montant ne couvre que les paires. Le dire plutôt que de laisser lire
+          un chiffre d'affaires de boutique. */}
+      <p className="cellule__secondaire">
+        Valeur des paires vendues uniquement — les soins et les produits ne sont pas chiffrés.
+      </p>
+    </>
   );
 }
 
 /** To-do « relances du jour » : échéances dues ou en retard, actionnables sur place. */
-function RelancesDuJour({ relances, aujourdhui, portee, onAction, enCours }) {
+function RelancesDuJour({ relances, total, aujourdhui, portee, onAction, enCours }) {
   if (relances.length === 0) {
     return <Vide titre="Rien à relancer aujourd’hui">Les échéances à venir sont dans le calendrier.</Vide>;
   }
 
   return (
-    <ul className="todo">
-      {relances.map((r) => {
-        const echeance = echeanceLisible(r.date_echeance, aujourdhui);
-        return (
-          <li key={r.id} className={`todo__ligne todo__ligne--${echeance.niveau}`}>
-            <div className="todo__info">
-              <span className="todo__titre">
-                <span className={`pastille pastille--${TON_TYPE_RAPPEL[r.type] ?? 'libre'}`} />
-                {r.client_vip === 1 && <span className="etoile-vip" title="Client VIP">⭐</span>}
-                <Link to={`/clients/${r.client_id}`} className="lien-table">{formatNomClient(r)}</Link>
-              </span>
-              <span className="todo__detail">
-                {titreRappel(r)}
-                {r.modele_libelle ? ` · ${r.modele_libelle}` : ''}
-                {r.client_telephone ? ` · ${r.client_telephone}` : ''}
-                {portee.globale ? ` · ${r.boutique_assignee_nom}` : ''}
-                {r.nb_reports > 0 ? ` · reporté ×${r.nb_reports}` : ''}
-              </span>
-              <span className={`etiquette etiquette--${echeance.niveau}`}>
-                {echeance.texte} — {formatDate(r.date_echeance)}
-              </span>
-            </div>
-            <div className="actions-ligne">
-              <Bouton
-                variante="primaire" taille="petit" disabled={enCours === r.id}
-                onClick={() => onAction(r, { statut: 'traite' })}
-              >
-                Traité
-              </Bouton>
-              <Bouton
-                taille="petit" disabled={enCours === r.id}
-                onClick={() => onAction(r, { reporter: 7 })}
-              >
-                +7 j
-              </Bouton>
-              <Bouton
-                variante="fantome" taille="petit" disabled={enCours === r.id}
-                onClick={() => onAction(r, { statut: 'ignore' })}
-              >
-                Ignorer
-              </Bouton>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      {/* L'API plafonne la to-do à 50 lignes : le dire, plutôt que de laisser
+          croire que la journée tient en une page. */}
+      {total > relances.length && (
+        <p className="cellule__secondaire">
+          {relances.length} premières sur {total} — la file complète est dans l’onglet Rappels.
+        </p>
+      )}
+      <ul className="todo">
+        {relances.map((r) => {
+          const echeance = echeanceLisible(r.date_echeance, aujourdhui);
+          return (
+            <li key={r.id} className={`todo__ligne todo__ligne--${echeance.niveau}`}>
+              <div className="todo__info">
+                <span className="todo__titre">
+                  <span className={`pastille pastille--${TON_TYPE_RAPPEL[r.type] ?? 'libre'}`} />
+                  {r.client_vip === 1 && <span className="etoile-vip" title="Client VIP">⭐</span>}
+                  <Link to={`/clients/${r.client_id}`} className="lien-table">{formatNomClient(r)}</Link>
+                </span>
+                <span className="todo__detail">
+                  {titreRappel(r)}
+                  {r.modele_libelle ? ` · ${r.modele_libelle}` : ''}
+                  {r.client_telephone ? ` · ${r.client_telephone}` : ''}
+                  {portee.globale ? ` · ${r.boutique_assignee_nom}` : ''}
+                  {r.nb_reports > 0 ? ` · reporté ×${r.nb_reports}` : ''}
+                </span>
+                <span className={`etiquette etiquette--${echeance.niveau}`}>
+                  {echeance.texte} — {formatDate(r.date_echeance)}
+                </span>
+              </div>
+              <div className="actions-ligne">
+                <Bouton
+                  variante="primaire" taille="petit" disabled={enCours === r.id}
+                  onClick={() => onAction(r, { statut: 'traite' })}
+                >
+                  Traité
+                </Bouton>
+                <Bouton
+                  taille="petit" disabled={enCours === r.id}
+                  onClick={() => onAction(r, { reporter: 7 })}
+                >
+                  +7 j
+                </Bouton>
+                <Bouton
+                  variante="fantome" taille="petit" disabled={enCours === r.id}
+                  onClick={() => onAction(r, { statut: 'ignore' })}
+                >
+                  Ignorer
+                </Bouton>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -190,6 +211,7 @@ export default function DashboardPage() {
         <Tuile valeur={volumes.clients} libelle="Clients" lien="/clients" />
         <Tuile valeur={volumes.vip} libelle="Clients VIP" ton="vip" lien="/clients" />
         <Tuile valeur={volumes.paires} libelle="Paires suivies" />
+        <Tuile valeur={volumes.soins} libelle="Soins réalisés" />
         <Tuile
           valeur={donnees.alertes_stock}
           libelle="Alertes stock"
@@ -200,16 +222,24 @@ export default function DashboardPage() {
 
       <div className="grille grille--2">
         <Carte
-          titre={`Relances du jour (${donnees.relances_du_jour.length})`}
+          // `a_traiter_maintenant` et non la longueur de la liste : celle-ci est
+          // plafonnée à 50 côté API, et annoncerait « 50 » un jour à 120.
+          titre={`Relances du jour (${rappels.a_traiter_maintenant})`}
           action={<Link className="lien-action" to="/rappels">Voir la file complète →</Link>}
         >
           <RelancesDuJour
             relances={donnees.relances_du_jour}
+            total={rappels.a_traiter_maintenant}
             aujourdhui={donnees.aujourdhui}
             portee={donnees.portee}
             onAction={traiterRelance}
             enCours={enCours}
           />
+          <p className="cellule__secondaire">
+            Depuis le début : {rappels.traites} relance{rappels.traites > 1 ? 's' : ''} traitée
+            {rappels.traites > 1 ? 's' : ''} · {rappels.ignores} ignorée
+            {rappels.ignores > 1 ? 's' : ''} · {rappels.a_venir} à venir
+          </p>
         </Carte>
 
         <Carte titre="Calendrier">

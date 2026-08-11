@@ -126,7 +126,7 @@ export default function ClientDetailPage() {
                       </h3>
                       <p className="paire__attributs">
                         {[p.collection, p.forme && `forme ${p.forme}`, p.type_patine, p.matiere,
-                          p.pointure && `T. ${p.pointure}`, p.couleur]
+                          p.pointure && `T. ${p.pointure}`]
                           .filter(Boolean).join(' · ') || '—'}
                       </p>
                       <p className="paire__meta">

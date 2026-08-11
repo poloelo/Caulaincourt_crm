@@ -6,7 +6,9 @@ import {
   decimalOptionnel,
 } from '../utils/validation.js';
 import { estAdmin, boutiqueDePortee, verifierEcritureBoutique } from '../middleware/auth.js';
-import { genererRappelPaire, calculerEcheanceSoin } from '../services/rappels.js';
+import {
+  genererRappelPaire, calculerEcheanceSoin, resynchroniserRappelPaire,
+} from '../services/rappels.js';
 import { aujourdhui } from '../utils/dates.js';
 
 const router = Router();
@@ -193,12 +195,30 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if ('notes' in req.body) maj.notes = texteOptionnel(req.body.notes, 'notes');
   if (Object.keys(maj).length === 0) throw ApiError.badRequest('Aucun champ à mettre à jour.');
 
-  const affectations = Object.keys(maj).map((k) => `${k} = @${k}`).join(', ');
-  getDb().prepare(`
-    UPDATE paire SET ${affectations}, updated_at = datetime('now') WHERE id = @id
-  `).run({ ...maj, id: paire.id });
+  // Ce qui touche à la nature ou à la date de la paire touche à son rappel :
+  // une paire MTO réceptionnée doit basculer du suivi fournisseur au suivi
+  // d'entretien, et une date d'achat corrigée doit redater l'échéance.
+  const mtoModifie = 'mto' in maj && maj.mto !== paire.mto;
+  const dateAchatModifiee = 'date_achat' in maj && maj.date_achat !== paire.date_achat;
 
-  res.json({ paire: getPaire(paire.id) });
+  const db = getDb();
+  const affectations = Object.keys(maj).map((k) => `${k} = @${k}`).join(', ');
+
+  // Paire et rappel dans la même transaction : la paire ne doit jamais être
+  // enregistrée avec un rappel qui ne lui correspond plus.
+  const rappels = db.transaction(() => {
+    db.prepare(`
+      UPDATE paire SET ${affectations}, updated_at = datetime('now') WHERE id = @id
+    `).run({ ...maj, id: paire.id });
+
+    return resynchroniserRappelPaire(getPaire(paire.id), {
+      mtoModifie,
+      dateAchatModifiee,
+      utilisateurId: req.utilisateur.id,
+    });
+  })();
+
+  res.json({ paire: getPaire(paire.id), rappels });
 }));
 
 /** Échéance qui serait calculée pour une paire — utilisé par l'UI en aperçu. */
