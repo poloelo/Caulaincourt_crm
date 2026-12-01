@@ -3,7 +3,7 @@ import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useReferentiel } from '../lib/ReferentielContext.jsx';
 import { Alerte, Bouton, Champ, Modale } from './ui.jsx';
-import { dateDuJour, formatDate } from '../lib/format.js';
+import { dateDuJour, dateLocaleIso, formatDate } from '../lib/format.js';
 
 /**
  * Enregistrement d'un soin. L'API clôture le rappel de soin ouvert de la paire ;
@@ -17,7 +17,7 @@ export default function FormulaireSoin({ paire, delaiMois, onFermer, onEnregistr
   const dansNMois = (mois) => {
     const d = new Date(`${dateDuJour()}T12:00:00`);
     d.setMonth(d.getMonth() + mois);
-    return d.toISOString().slice(0, 10);
+    return dateLocaleIso(d);
   };
 
   const [form, setForm] = useState({

@@ -86,4 +86,12 @@ export function formatAnniversaire(iso) {
   return formatteurJourMois.format(new Date(`${iso.slice(0, 10)}T12:00:00`));
 }
 
-export const dateDuJour = () => new Date().toISOString().slice(0, 10);
+/**
+ * Date locale du poste (AAAA-MM-JJ). Pas `toISOString()`, qui donne la date
+ * UTC : entre minuit et 1 h à Paris, elle valait encore la veille.
+ */
+export const dateLocaleIso = (d) => [
+  d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'),
+].join('-');
+
+export const dateDuJour = () => dateLocaleIso(new Date());

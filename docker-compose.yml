@@ -12,8 +12,16 @@ services:
       DELAI_FOURNISSEUR_MOIS: ${DELAI_FOURNISSEUR_MOIS:-3}
       SEED_PASSWORD: ${SEED_PASSWORD:-caulaincourt}
       SEED_DEMO: ${SEED_DEMO:-false}
+      TZ: ${FUSEAU_HORAIRE:-Europe/Paris}
+      FUSEAU_HORAIRE: ${FUSEAU_HORAIRE:-Europe/Paris}
+      SAUVEGARDE_HEURE: ${SAUVEGARDE_HEURE:-03:00}
+      SAUVEGARDE_RETENTION_JOURS: ${SAUVEGARDE_RETENTION_JOURS:-30}
     volumes:
       - base-crm:/app/base
+      # Sauvegardes quotidiennes. Volume nommé (et non dossier de l'hôte) : il
+      # hérite des droits de l'utilisateur non root de l'image. Pour les copier
+      # ailleurs : docker compose cp api:/app/sauvegardes ./sauvegardes
+      - sauvegardes-crm:/app/sauvegardes
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/sante').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -24,12 +32,31 @@ services:
 
   web:
     build: ./frontend
-    ports:
-      - "${PORT_WEB:-8080}:80"
+    # Pas de port publié : le front n'est joignable qu'à travers Caddy (HTTPS).
     depends_on:
       api:
         condition: service_healthy
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2.10-alpine
+    ports:
+      - "${PORT_HTTP:-80}:80"
+      - "${PORT_HTTPS:-443}:443"
+    environment:
+      CRM_DOMAINE: ${CRM_DOMAINE:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+
 volumes:
   base-crm:
+  sauvegardes-crm:
+  # Certificats et autorité locale de Caddy : à conserver, sinon les postes
+  # devront réinstaller le certificat racine.
+  caddy-data:
+  caddy-config:

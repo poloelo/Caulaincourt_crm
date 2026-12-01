@@ -7,7 +7,7 @@ import { Alerte, Bouton, Carte, Chargement, Vide } from '../components/ui.jsx';
 import Calendrier from '../components/Calendrier.jsx';
 import NotesBoutique from '../components/NotesBoutique.jsx';
 import {
-  TON_TYPE_RAPPEL, echeanceLisible, formatDate, formatNomClient, formatPrix, titreRappel,
+  TON_TYPE_RAPPEL, dateDuJour, echeanceLisible, formatDate, formatNomClient, formatPrix, titreRappel,
 } from '../lib/format.js';
 
 function Tuile({ valeur, libelle, ton = 'neutre', lien }) {
@@ -119,7 +119,7 @@ export default function DashboardPage() {
   const { boutiques } = useReferentiel();
   const [portee, setPortee] = useState('');
   const [donnees, setDonnees] = useState(null);
-  const [mois, setMois] = useState(() => new Date().toISOString().slice(0, 7));
+  const [mois, setMois] = useState(() => dateDuJour().slice(0, 7));
   const [calendrier, setCalendrier] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [message, setMessage] = useState(null);

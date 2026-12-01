@@ -7,8 +7,19 @@ export function estDateIso(valeur) {
   return d.getUTCFullYear() === a && d.getUTCMonth() === m - 1 && d.getUTCDate() === j;
 }
 
-export function aujourdhui() {
-  return new Date().toISOString().slice(0, 10);
+// Fuseau des boutiques. La date « du jour » décide de ce qui est en retard :
+// calculée en UTC, elle restait sur la veille entre minuit et 1 h (2 h l'été)
+// à Paris. Lu directement dans l'environnement pour ne pas créer de
+// dépendance de ce module utilitaire vers la configuration.
+const FUSEAU = process.env.FUSEAU_HORAIRE || 'Europe/Paris';
+// Le format suédois produit nativement « AAAA-MM-JJ ».
+const formatteurIso = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: FUSEAU, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+/** Date du jour (AAAA-MM-JJ) dans le fuseau des boutiques. */
+export function aujourdhui(maintenant = new Date()) {
+  return formatteurIso.format(maintenant);
 }
 
 /**

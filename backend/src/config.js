@@ -54,6 +54,14 @@ export const config = {
   // Délais par défaut appliqués si la table regle_relance est vide.
   delaiSoinMoisParDefaut: Number(process.env.DELAI_SOIN_MOIS ?? 3),
   delaiFournisseurMoisParDefaut: Number(process.env.DELAI_FOURNISSEUR_MOIS ?? 3),
+  sauvegarde: {
+    active: process.env.SAUVEGARDE_ACTIVE !== 'false',
+    dossier: process.env.SAUVEGARDE_DOSSIER
+      ? path.resolve(process.env.SAUVEGARDE_DOSSIER)
+      : path.join(BACKEND_ROOT, 'data', 'sauvegardes'),
+    heure: process.env.SAUVEGARDE_HEURE ?? '03:00',
+    retentionJours: Number(process.env.SAUVEGARDE_RETENTION_JOURS ?? 30),
+  },
   seed: {
     motDePasseDemo: process.env.SEED_PASSWORD ?? 'caulaincourt',
     // Opt-in strict : le jeu de démonstration crée 30 clients fictifs aux noms

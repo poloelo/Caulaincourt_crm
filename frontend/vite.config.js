@@ -15,5 +15,7 @@ export default defineConfig({
       },
     },
   },
-  build: { outDir: 'dist', sourcemap: true },
+  // Pas de sourcemaps en production : elles publieraient le code source
+  // commenté. VITE_SOURCEMAP=true pour déboguer un build.
+  build: { outDir: 'dist', sourcemap: process.env.VITE_SOURCEMAP === 'true' },
 });

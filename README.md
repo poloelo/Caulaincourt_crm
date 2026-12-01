@@ -50,9 +50,13 @@ moins une lettre et un chiffre. Après 5 échecs de connexion sur un même compt
 ### Avec Docker
 
 ```bash
-cp .env.example .env      # renseigner JWT_SECRET
-docker compose up --build # front sur http://localhost:8080
+cp .env.example .env      # renseigner JWT_SECRET (openssl rand -hex 32) et CRM_DOMAINE
+docker compose up -d --build
 ```
+
+Le CRM est alors servi en **HTTPS** sur `https://<CRM_DOMAINE>` (le port 80
+redirige vers 443). Trois conteneurs : `caddy` (HTTPS) → `web` (nginx, front +
+relais `/api`) → `api` (Node + SQLite).
 
 Au premier démarrage sur une base vierge, l'API joue les migrations **et** le
 seed du référentiel (160 modèles, 5 collections, 4 boutiques, comptes initiaux).
@@ -77,9 +81,64 @@ Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 > commandes, paires, soins et rappels) sans toucher aux vraies données. Si la
 > base ne contient encore rien de réel, `npm run db:reset` est plus direct.
 
-> Les images Docker n'ont pas pu être construites dans l'environnement de
-> développement utilisé (pas de daemon Docker) ; les fichiers `Dockerfile` /
-> `docker-compose.yml` sont fournis mais le build reste à valider chez vous.
+Build et démarrage validés le 1er décembre 2026 (Docker 29) : images construites,
+redirection HTTP → HTTPS, en-têtes de sécurité, sauvegarde au démarrage,
+limitation des connexions à travers les deux proxys, fuseau Europe/Paris.
+
+### HTTPS
+
+`CRM_DOMAINE` choisit le certificat :
+
+- **Domaine public** (`crm.caulaincourt.paris`, enregistrement DNS pointant vers
+  le serveur, ports 80 et 443 ouverts) : certificat Let's Encrypt obtenu et
+  renouvelé automatiquement par Caddy. C'est la configuration recommandée pour
+  4 boutiques sur plusieurs sites.
+- **Réseau local** (`localhost`, une IP comme `192.168.1.10`, ou un nom en
+  `.local`) : Caddy émet le certificat avec sa propre autorité. Pour éviter
+  l'avertissement du navigateur, installer une fois son certificat racine sur
+  chaque poste :
+
+  ```bash
+  docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-racine.crt
+  ```
+
+  puis l'importer comme autorité de confiance (macOS : Trousseau d'accès ;
+  Windows : « Autorités de certification racines de confiance »).
+
+Le volume `caddy-data` contient les certificats : ne pas le supprimer.
+
+### Sauvegardes
+
+L'API sauvegarde la base **chaque jour à `SAUVEGARDE_HEURE`** (03:00 par
+défaut), et au démarrage si la sauvegarde du jour manque, dans le volume
+`sauvegardes-crm` : un fichier `caulaincourt-AAAA-MM-JJ.sqlite` par jour,
+conservé `SAUVEGARDE_RETENTION_JOURS` jours (30). La copie passe par l'API de
+sauvegarde de SQLite : elle est cohérente même pendant l'activité.
+
+Ces sauvegardes sont sur le même disque que la base. **Copiez-les ailleurs**
+régulièrement (disque externe, stockage distant) :
+
+```bash
+docker compose cp api:/app/sauvegardes ./sauvegardes
+```
+
+Sauvegarde immédiate : `docker compose exec api npm run sauvegarde`
+(hors Docker : `npm run sauvegarde`, dans `backend/data/sauvegardes`).
+
+**Restaurer** une sauvegarde :
+
+```bash
+docker compose stop api
+docker compose cp ./sauvegardes/caulaincourt-2026-12-01.sqlite api:/app/base/restauration.sqlite
+docker compose run --rm --no-deps api npm run restauration -- /app/base/restauration.sqlite
+docker compose start api
+```
+
+Le script vérifie l'intégrité du fichier et qu'il s'agit bien d'une base du
+CRM, met la base courante de côté (`caulaincourt.sqlite.avant-restauration`) et
+supprime l'ancien journal WAL, qui corromprait la base restaurée s'il restait
+en place. Hors Docker : arrêter l'API, puis
+`npm run restauration -- chemin/de/la/sauvegarde.sqlite`.
 
 ---
 
@@ -93,7 +152,9 @@ Le seed est idempotent : `npm run seed` peut être rejoué sans rien dupliquer.
 | `npm run db:reset` | **Supprime** la base et rejoue tout |
 | `npm run rappels:resync` | Diagnostique les rappels désynchronisés (`-- --appliquer` pour réparer) |
 | `npm run demo:purge` | Retire le jeu de démonstration d'une base en service (`-- --appliquer`) |
-| `npm test` | Tests unitaires + tests d'API (69 tests) |
+| `npm run sauvegarde` | Sauvegarde immédiate de la base (rotation comprise) |
+| `npm run restauration -- <fichier>` | Restaure une sauvegarde (API arrêtée) |
+| `npm test` | Tests unitaires + tests d'API (83 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
 
 ---

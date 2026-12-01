@@ -1,0 +1,23 @@
+# Terminaison HTTPS devant le front (nginx) et l'API.
+#
+# CRM_DOMAINE décide du certificat :
+#   - un nom de domaine public pointant vers ce serveur (crm.caulaincourt.paris)
+#     → certificat Let's Encrypt obtenu et renouvelé automatiquement ;
+#     les ports 80 et 443 doivent être joignables depuis Internet ;
+#   - « localhost », une IP du réseau local ou un nom en .local / .internal
+#     → certificat émis par l'autorité locale de Caddy ; installer une fois
+#     son certificat racine sur chaque poste (voir README, « HTTPS »).
+{$CRM_DOMAINE:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	reverse_proxy web:80
+}

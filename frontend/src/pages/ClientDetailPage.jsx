@@ -9,7 +9,7 @@ import FormulaireSoin from '../components/FormulaireSoin.jsx';
 import FormulaireRappel from '../components/FormulaireRappel.jsx';
 import { FormulairePaire, FormulaireReception } from '../components/FormulairePaire.jsx';
 import {
-  LIBELLE_STATUT, TON_TYPE_RAPPEL, echeanceLisible, formatAnniversaire, formatDate, formatPrix,
+  LIBELLE_STATUT, TON_TYPE_RAPPEL, dateDuJour, echeanceLisible, formatAnniversaire, formatDate, formatPrix,
   titreRappel,
 } from '../lib/format.js';
 
@@ -95,7 +95,7 @@ export default function ClientDetailPage() {
   if (!donnees) return <Chargement />;
 
   const { client, paires, soins, rappels, droits } = donnees;
-  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const aujourdhui = dateDuJour();
   const rappelsOuverts = rappels.filter((r) => r.statut === 'a_traiter');
 
   return (
