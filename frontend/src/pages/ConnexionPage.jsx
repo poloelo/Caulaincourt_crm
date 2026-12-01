@@ -65,8 +65,7 @@ export default function ConnexionPage() {
         </Bouton>
 
         <p className="connexion__aide">
-          Comptes de démonstration : <code>admin@caulaincourt.paris</code> ou{' '}
-          <code>vendeur1@caulaincourt.paris</code> — mot de passe <code>caulaincourt</code>.
+          Mot de passe oublié ? Demandez à un administrateur de le réinitialiser.
         </p>
       </form>
     </div>

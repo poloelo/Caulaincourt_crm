@@ -9,6 +9,7 @@ import {
 import { exigerRole, estAdmin } from '../middleware/auth.js';
 import { lireParametres, ecrireParametre } from '../services/parametres.js';
 import { estJourMois } from '../utils/dates.js';
+import { validerNouveauMotDePasse } from '../utils/motDePasse.js';
 
 const router = Router();
 
@@ -69,7 +70,7 @@ router.get('/utilisateurs', asyncHandler(async (req, res) => {
 
   res.json({
     utilisateurs: db.prepare(`
-      SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, b.nom AS boutique_nom
+      SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, u.doit_changer_mdp, b.nom AS boutique_nom
         FROM utilisateur u LEFT JOIN boutique b ON b.id = u.boutique_id
        ${boutiqueId !== null && boutiqueId !== undefined ? 'WHERE u.boutique_id = ?' : ''}
        ORDER BY u.role, u.nom
@@ -82,8 +83,7 @@ router.post('/utilisateurs', exigerRole('admin'), asyncHandler(async (req, res) 
   const boutiqueId = role === 'vendeur'
     ? entierObligatoire(req.body?.boutique_id, 'boutique_id')
     : entierOptionnel(req.body?.boutique_id, 'boutique_id');
-  const motDePasse = texteObligatoire(req.body?.mot_de_passe, 'mot_de_passe');
-  if (motDePasse.length < 8) throw ApiError.badRequest('Le mot de passe doit faire au moins 8 caractères.');
+  const motDePasse = validerNouveauMotDePasse(req.body?.mot_de_passe);
 
   const db = getDb();
   if (boutiqueId !== null && !db.prepare('SELECT 1 FROM boutique WHERE id = ?').get(boutiqueId)) {
@@ -103,13 +103,13 @@ router.post('/utilisateurs', exigerRole('admin'), asyncHandler(async (req, res) 
   }
 
   const info = db.prepare(`
-    INSERT INTO utilisateur (nom, email, mot_de_passe_hash, role, boutique_id)
-    VALUES (@nom, @email, @hash, @role, @boutique_id)
+    INSERT INTO utilisateur (nom, email, mot_de_passe_hash, role, boutique_id, doit_changer_mdp)
+    VALUES (@nom, @email, @hash, @role, @boutique_id, 1)
   `).run(donnees);
 
   res.status(201).json({
     utilisateur: db.prepare(`
-      SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, b.nom AS boutique_nom
+      SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, u.doit_changer_mdp, b.nom AS boutique_nom
         FROM utilisateur u LEFT JOIN boutique b ON b.id = u.boutique_id WHERE u.id = ?
     `).get(info.lastInsertRowid),
   });
@@ -127,9 +127,10 @@ router.patch('/utilisateurs/:id', exigerRole('admin'), asyncHandler(async (req, 
   if ('boutique_id' in req.body) maj.boutique_id = entierOptionnel(req.body.boutique_id, 'boutique_id');
   if ('actif' in req.body) maj.actif = req.body.actif ? 1 : 0;
   if ('mot_de_passe' in req.body) {
-    const mdp = texteObligatoire(req.body.mot_de_passe, 'mot_de_passe');
-    if (mdp.length < 8) throw ApiError.badRequest('Le mot de passe doit faire au moins 8 caractères.');
-    maj.mot_de_passe_hash = bcrypt.hashSync(mdp, 10);
+    // Mot de passe réinitialisé par un admin : il le connaît, l'utilisateur
+    // devra donc le changer à sa prochaine connexion.
+    maj.mot_de_passe_hash = bcrypt.hashSync(validerNouveauMotDePasse(req.body.mot_de_passe), 10);
+    maj.doit_changer_mdp = 1;
   }
   if (Object.keys(maj).length === 0) throw ApiError.badRequest('Aucun champ à mettre à jour.');
 
@@ -146,7 +147,7 @@ router.patch('/utilisateurs/:id', exigerRole('admin'), asyncHandler(async (req, 
 
   res.json({
     utilisateur: db.prepare(`
-      SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, b.nom AS boutique_nom
+      SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, u.doit_changer_mdp, b.nom AS boutique_nom
         FROM utilisateur u LEFT JOIN boutique b ON b.id = u.boutique_id WHERE u.id = ?
     `).get(id),
   });

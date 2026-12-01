@@ -46,13 +46,51 @@ function ModaleUtilisateur({ boutiques, onFermer, onCree }) {
               </select>
             </Champ>
           )}
-          <Champ label="Mot de passe *" aide="8 caractères minimum.">
-            <input type="password" value={form.mot_de_passe} onChange={maj('mot_de_passe')} required minLength={8} />
+          <Champ label="Mot de passe provisoire *" aide="10 caractères, une lettre et un chiffre. À changer à la première connexion.">
+            <input type="password" value={form.mot_de_passe} onChange={maj('mot_de_passe')} required minLength={10} />
           </Champ>
         </div>
         <div className="modale__actions">
           <Bouton onClick={onFermer}>Annuler</Bouton>
           <Bouton variante="primaire" type="submit" disabled={envoi}>Créer</Bouton>
+        </div>
+      </form>
+    </Modale>
+  );
+}
+
+function ModaleReinitialisation({ utilisateur, onFermer, onFait }) {
+  const [motDePasse, setMotDePasse] = useState('');
+  const [erreur, setErreur] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+
+  const soumettre = async (e) => {
+    e.preventDefault();
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      await api.majUtilisateur(utilisateur.id, { mot_de_passe: motDePasse });
+      onFait();
+    } catch (err) {
+      setErreur(err.message);
+      setEnvoi(false);
+    }
+  };
+
+  return (
+    <Modale titre={`Réinitialiser le mot de passe — ${utilisateur.nom}`} onFermer={onFermer}>
+      <form onSubmit={soumettre}>
+        <Alerte>{erreur}</Alerte>
+        <p className="modale__intro">
+          Communiquez ce mot de passe provisoire à {utilisateur.nom} : il lui sera demandé
+          d’en choisir un nouveau à sa prochaine action dans le CRM.
+        </p>
+        <Champ label="Mot de passe provisoire *" aide="10 caractères, une lettre et un chiffre.">
+          <input type="text" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} required minLength={10} autoComplete="off" />
+        </Champ>
+        <div className="modale__actions">
+          <Bouton onClick={onFermer}>Annuler</Bouton>
+          <Bouton variante="primaire" type="submit" disabled={envoi}>Réinitialiser</Bouton>
         </div>
       </form>
     </Modale>
@@ -273,8 +311,12 @@ export default function ParametresPage() {
                     <td className="cellule__secondaire">{u.email}</td>
                     <td>{u.role === 'admin' ? 'Administrateur' : 'Vendeur'}</td>
                     <td>{u.boutique_nom ?? '—'}</td>
-                    <td><Badge ton={u.actif ? 'succes' : 'neutre'}>{u.actif ? 'Actif' : 'Désactivé'}</Badge></td>
+                    <td>
+                      <Badge ton={u.actif ? 'succes' : 'neutre'}>{u.actif ? 'Actif' : 'Désactivé'}</Badge>
+                      {u.actif === 1 && u.doit_changer_mdp === 1 && <> <Badge ton="ouvert">Mot de passe provisoire</Badge></>}
+                    </td>
                     <td className="table__actions">
+                      <Bouton taille="petit" onClick={() => setModale({ reinitialiser: u })}>Mot de passe</Bouton>{' '}
                       <Bouton taille="petit" onClick={() => basculerUtilisateur(u)}>
                         {u.actif ? 'Désactiver' : 'Réactiver'}
                       </Bouton>
@@ -292,6 +334,17 @@ export default function ParametresPage() {
           boutiques={etat.boutiques}
           onFermer={() => setModale(null)}
           onCree={async () => { setModale(null); await charger(); }}
+        />
+      )}
+      {modale?.reinitialiser && (
+        <ModaleReinitialisation
+          utilisateur={modale.reinitialiser}
+          onFermer={() => setModale(null)}
+          onFait={async () => {
+            setModale(null);
+            setMessage(`Mot de passe de ${modale.reinitialiser.nom} réinitialisé.`);
+            await charger();
+          }}
         />
       )}
       {modale === 'boutique' && (

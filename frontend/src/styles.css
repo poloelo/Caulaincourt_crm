@@ -297,10 +297,11 @@ textarea { resize: vertical; }
 .paire__attributs { margin: .15rem 0; font-size: .88rem; color: var(--encre-douce); }
 .paire__meta { margin: .1rem 0; font-size: .82rem; color: var(--encre-tres-douce); }
 .paire__notes { margin: .4rem 0 0; font-size: .85rem; font-style: italic; color: var(--encre-douce); }
-.paire__actions { flex-shrink: 0; }
+.paire__actions { flex-shrink: 0; display: flex; flex-direction: column; gap: .35rem; align-items: stretch; }
 
 .chronologie li { display: flex; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid var(--bord); }
 .chronologie li:last-child { border-bottom: none; }
+.chronologie li > div:nth-child(2) { flex: 1; }
 .chronologie__date { flex-shrink: 0; width: 105px; font-size: .84rem; color: var(--encre-tres-douce); }
 .chronologie__notes { margin: .25rem 0 0; font-size: .85rem; color: var(--encre-douce); }
 

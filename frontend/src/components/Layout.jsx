@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { ModaleMotDePasse } from './ChangementMotDePasse.jsx';
 
 const LIENS = [
   { to: '/', libelle: 'Tableau de bord', exact: true },
@@ -12,6 +14,7 @@ const LIENS = [
 export default function Layout() {
   const { utilisateur, deconnecter, estAdmin } = useAuth();
   const navigate = useNavigate();
+  const [modaleMdp, setModaleMdp] = useState(false);
 
   const liens = estAdmin ? [...LIENS, { to: '/parametres', libelle: 'Paramètres' }] : LIENS;
 
@@ -41,6 +44,9 @@ export default function Layout() {
             <strong>{utilisateur.nom}</strong>
             <span>{estAdmin ? 'Administrateur' : utilisateur.boutique_nom}</span>
           </div>
+          <button type="button" className="btn btn--fantome btn--petit" onClick={() => setModaleMdp(true)}>
+            Mot de passe
+          </button>
           <button
             type="button"
             className="btn btn--fantome btn--petit"
@@ -54,6 +60,8 @@ export default function Layout() {
       <main className="contenu">
         <Outlet />
       </main>
+
+      {modaleMdp && <ModaleMotDePasse onFermer={() => setModaleMdp(false)} />}
     </div>
   );
 }

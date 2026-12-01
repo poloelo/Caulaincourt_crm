@@ -134,8 +134,8 @@ function upsertBoutiquesEtUtilisateurs(db) {
   ];
 
   const insertUser = db.prepare(`
-    INSERT INTO utilisateur (nom, email, mot_de_passe_hash, role, boutique_id)
-    VALUES (@nom, @email, @hash, @role, @boutique_id)
+    INSERT INTO utilisateur (nom, email, mot_de_passe_hash, role, boutique_id, doit_changer_mdp)
+    VALUES (@nom, @email, @hash, @role, @boutique_id, 1)
     ON CONFLICT(email) DO NOTHING
   `);
   for (const c of comptes) insertUser.run({ ...c, hash });

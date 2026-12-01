@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
-import { api, stockageToken, surSessionExpiree } from '../api/client.js';
+import {
+  api, stockageToken, surSessionExpiree, surMotDePasseAChanger,
+} from '../api/client.js';
 
 const AuthContext = createContext(null);
 
@@ -31,6 +33,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => surSessionExpiree(deconnecter), [deconnecter]);
+  useEffect(() => surMotDePasseAChanger(() => {
+    api.moi().then(({ utilisateur: u }) => setUtilisateur(u)).catch(() => {});
+  }), []);
 
   const connecter = useCallback(async (email, motDePasse) => {
     const { token, utilisateur: u } = await api.login(email, motDePasse);
@@ -39,13 +44,18 @@ export function AuthProvider({ children }) {
     return u;
   }, []);
 
+  // Après un changement de mot de passe : le profil renvoyé par l'API remplace
+  // l'ancien, ce qui lève l'écran de changement obligatoire.
+  const majProfil = useCallback((u) => setUtilisateur(u), []);
+
   const valeur = useMemo(() => ({
     utilisateur,
     chargement,
     connecter,
     deconnecter,
+    majProfil,
     estAdmin: utilisateur?.role === 'admin',
-  }), [utilisateur, chargement, connecter, deconnecter]);
+  }), [utilisateur, chargement, connecter, deconnecter, majProfil]);
 
   return <AuthContext.Provider value={valeur}>{children}</AuthContext.Provider>;
 }

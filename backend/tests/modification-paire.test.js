@@ -186,3 +186,53 @@ test('basculer MTO puis revenir laisse un seul rappel ouvert, du bon type', asyn
   assert.equal(ouverts.length, 1, JSON.stringify(tous.map((r) => `${r.type}/${r.statut}`)));
   assert.equal(ouverts[0].type, 'soin');
 });
+
+// --- Scénario : réception explicite d'une paire MTO -------------------------
+
+test('« paire reçue » date la réception et lance le soin depuis cette date', async () => {
+  const client = await creerClient('ReceptionExplicite');
+  const { paire } = await creerPaire(client.id, { mto: true, date_achat: '2026-01-10' });
+
+  const { status, corps } = await srv.appel('POST', `/paires/${paire.id}/reception`, {
+    token: tokenVendeur1, corps: { date_reception: '2026-05-20' },
+  });
+  assert.equal(status, 200, JSON.stringify(corps));
+  assert.equal(corps.paire.mto, 0);
+  assert.equal(corps.paire.date_reception, '2026-05-20');
+  assert.equal(corps.rappels.clos.type, 'fournisseur');
+  assert.equal(corps.rappels.clos.statut, 'traite');
+  assert.equal(corps.rappels.cree.type, 'soin');
+  // Délai de soin par défaut : 3 mois après la réception, pas après la commande.
+  assert.equal(corps.rappels.cree.date_echeance, '2026-08-20');
+
+  // Corriger ensuite la date d'achat ne redate pas un soin calé sur la réception.
+  const apres = await modifierPaire(paire.id, { date_achat: '2026-01-05' });
+  assert.equal(apres.rappels.redate.date_echeance, '2026-08-20');
+});
+
+test('la réception est refusée sur une paire non MTO ou avant la commande', async () => {
+  const client = await creerClient('ReceptionRefusee');
+  const { paire } = await creerPaire(client.id, {});
+  const nonMto = await srv.appel('POST', `/paires/${paire.id}/reception`, { token: tokenVendeur1, corps: {} });
+  assert.equal(nonMto.status, 400);
+
+  const { paire: mto } = await creerPaire(client.id, { mto: true, date_achat: '2026-03-01' });
+  const tropTot = await srv.appel('POST', `/paires/${mto.id}/reception`, {
+    token: tokenVendeur1, corps: { date_reception: '2026-02-01' },
+  });
+  assert.equal(tropTot.status, 400);
+});
+
+test('une paire ne peut pas rejoindre la commande d’un autre client', async () => {
+  const a = await creerClient('CommandeA');
+  const b = await creerClient('CommandeB');
+  const { corps } = await srv.appel('POST', '/commandes', {
+    token: tokenVendeur1,
+    corps: { client_id: a.id, date_achat: '2026-02-01', paires: [{ modele_libelle: 'Boston' }] },
+  });
+  const { status } = await srv.appel('POST', '/paires', {
+    token: tokenVendeur1,
+    corps: { client_id: b.id, commande_id: corps.commande.id, modele_libelle: 'Intrus' },
+  });
+  assert.equal(status, 400);
+});

@@ -11,11 +11,14 @@ import ClientDetailPage from './pages/ClientDetailPage.jsx';
 import EvenementsPage from './pages/EvenementsPage.jsx';
 import StockPage from './pages/StockPage.jsx';
 import ParametresPage from './pages/ParametresPage.jsx';
+import { ChangementMotDePasseObligatoire } from './components/ChangementMotDePasse.jsx';
 
 function RouteProtegee({ children, adminSeulement = false }) {
   const { utilisateur, chargement, estAdmin } = useAuth();
   if (chargement) return <Chargement texte="Ouverture de la session…" />;
   if (!utilisateur) return <Navigate to="/connexion" replace />;
+  // Mot de passe initial ou réinitialisé : l'API refuse tout le reste.
+  if (utilisateur.doit_changer_mdp) return <ChangementMotDePasseObligatoire />;
   if (adminSeulement && !estAdmin) return <Navigate to="/" replace />;
   return children;
 }

@@ -7,6 +7,7 @@ import FormulaireClient from '../components/FormulaireClient.jsx';
 import FormulaireCommande from '../components/FormulaireCommande.jsx';
 import FormulaireSoin from '../components/FormulaireSoin.jsx';
 import FormulaireRappel from '../components/FormulaireRappel.jsx';
+import { FormulairePaire, FormulaireReception } from '../components/FormulairePaire.jsx';
 import {
   LIBELLE_STATUT, TON_TYPE_RAPPEL, echeanceLisible, formatAnniversaire, formatDate, formatPrix,
   titreRappel,
@@ -15,12 +16,13 @@ import {
 export default function ClientDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { estAdmin } = useAuth();
+  const { estAdmin, utilisateur } = useAuth();
   const [donnees, setDonnees] = useState(null);
   const [delais, setDelais] = useState({ soin: 3, fournisseur: 3 });
   const [erreur, setErreur] = useState(null);
   const [message, setMessage] = useState(null);
-  const [modale, setModale] = useState(null); // 'commande' | 'edition' | 'rappel' | { soin: paire }
+  // 'commande' | 'edition' | 'rappel' | { soin } | { paire } | { reception }
+  const [modale, setModale] = useState(null);
 
   const charger = useCallback(async () => {
     try {
@@ -62,6 +64,33 @@ export default function ClientDetailPage() {
     }
   };
 
+  // Mêmes règles que l'API : un vendeur ne modifie que ce que sa boutique a
+  // vendu (paire) ou réalisé (soin).
+  const peutEcrire = (boutiqueId) => estAdmin || boutiqueId === utilisateur.boutique_id;
+
+  const supprimerPaire = async (paire) => {
+    const avecSoins = paire.nb_soins > 0 ? ` et ses ${paire.nb_soins} soin(s)` : '';
+    if (!window.confirm(`Supprimer la paire « ${paire.modele_libelle} »${avecSoins}, ainsi que ses rappels ?`)) return;
+    try {
+      await api.supprimerPaire(paire.id);
+      setMessage(`Paire « ${paire.modele_libelle} » supprimée.`);
+      await charger();
+    } catch (e) {
+      setErreur(e.message);
+    }
+  };
+
+  const supprimerSoin = async (soin) => {
+    if (!window.confirm(`Supprimer le soin « ${soin.type_soin} » du ${formatDate(soin.date_realisee)} ?`)) return;
+    try {
+      await api.supprimerSoin(soin.id);
+      setMessage('Soin supprimé. Le rappel qu’il avait clôturé reste clôturé : recréez-en un si besoin.');
+      await charger();
+    } catch (e) {
+      setErreur(e.message);
+    }
+  };
+
   if (erreur && !donnees) return <Alerte>{erreur}</Alerte>;
   if (!donnees) return <Chargement />;
 
@@ -75,7 +104,7 @@ export default function ClientDetailPage() {
         <div>
           <Link to="/clients" className="fil-ariane">← Clients</Link>
           <h1>
-            {client.vip && <span className="etoile-vip" title="Client VIP">⭐</span>}
+            {client.vip === 1 && <span className="etoile-vip" title="Client VIP">⭐</span>}
             {[client.prenom, client.nom].filter(Boolean).join(' ')}
           </h1>
           <p className="page__sous-titre">
@@ -131,6 +160,7 @@ export default function ClientDetailPage() {
                       </p>
                       <p className="paire__meta">
                         Achetée le {formatDate(p.date_achat)} · {formatPrix(p.prix)} · {p.boutique_vente_nom}
+                        {p.date_reception ? ` · reçue le ${formatDate(p.date_reception)}` : ''}
                         {p.reference_shopify ? ` · ${p.reference_shopify}` : ''}
                       </p>
                       <p className="paire__meta">
@@ -141,7 +171,18 @@ export default function ClientDetailPage() {
                       {p.notes && <p className="paire__notes">{p.notes}</p>}
                     </div>
                     <div className="paire__actions">
+                      {p.mto === 1 && peutEcrire(p.boutique_vente_id) && (
+                        <Bouton taille="petit" variante="primaire" onClick={() => setModale({ reception: p })}>
+                          Paire reçue
+                        </Bouton>
+                      )}
                       <Bouton taille="petit" onClick={() => setModale({ soin: p })}>Enregistrer un soin</Bouton>
+                      {peutEcrire(p.boutique_vente_id) && (
+                        <>
+                          <Bouton taille="petit" onClick={() => setModale({ paire: p })}>Modifier</Bouton>
+                          <Bouton taille="petit" variante="danger" onClick={() => supprimerPaire(p)}>Supprimer</Bouton>
+                        </>
+                      )}
                     </div>
                   </li>
                 ))}
@@ -164,6 +205,11 @@ export default function ClientDetailPage() {
                       </div>
                       {s.notes && <p className="chronologie__notes">{s.notes}</p>}
                     </div>
+                    {peutEcrire(s.boutique_id) && (
+                      <Bouton taille="petit" variante="fantome" onClick={() => supprimerSoin(s)} aria-label="Supprimer ce soin">
+                        Supprimer
+                      </Bouton>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -273,6 +319,38 @@ export default function ClientDetailPage() {
           onCree={async (rappel) => {
             setModale(null);
             setMessage(`Rappel « ${titreRappel(rappel)} » créé pour le ${formatDate(rappel.date_echeance)}.`);
+            await charger();
+          }}
+        />
+      )}
+
+      {modale?.paire && (
+        <FormulairePaire
+          paire={modale.paire}
+          onFermer={() => setModale(null)}
+          onEnregistre={async ({ rappels: r }) => {
+            setModale(null);
+            const details = [
+              r?.clos && `rappel ${r.clos.type} clôturé`,
+              r?.cree && `rappel ${r.cree.type} créé pour le ${formatDate(r.cree.date_echeance)}`,
+              r?.redate && `échéance redatée au ${formatDate(r.redate.date_echeance)}`,
+            ].filter(Boolean);
+            setMessage(`Paire modifiée${details.length ? ` — ${details.join(', ')}` : ''}.`);
+            await charger();
+          }}
+        />
+      )}
+
+      {modale?.reception && (
+        <FormulaireReception
+          paire={modale.reception}
+          delaiSoinMois={delais.soin}
+          onFermer={() => setModale(null)}
+          onEnregistre={async ({ rappels: r }) => {
+            setModale(null);
+            setMessage(r?.cree
+              ? `Paire réceptionnée — suivi fournisseur clôturé, rappel d’entretien prévu le ${formatDate(r.cree.date_echeance)}.`
+              : 'Paire réceptionnée.');
             await charger();
           }}
         />

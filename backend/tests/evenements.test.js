@@ -20,11 +20,11 @@ before(async () => {
     token: admin,
     corps: {
       nom: 'Collègue Montmartre', email: 'collegue@caulaincourt.paris',
-      role: 'vendeur', boutique_id: 1, mot_de_passe: 'motdepassetest',
+      role: 'vendeur', boutique_id: 1, mot_de_passe: 'motdepasse2026',
     },
   });
   assert.equal(cree.status, 201, JSON.stringify(cree.corps));
-  vendeur1bis = await srv.connexion('collegue@caulaincourt.paris');
+  vendeur1bis = await srv.connexion('collegue@caulaincourt.paris', { motDePasse: 'motdepasse2026' });
 });
 
 after(async () => { await srv.arreter(); });

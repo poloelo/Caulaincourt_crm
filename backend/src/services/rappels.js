@@ -42,7 +42,7 @@ export function resoudreDelaiMois({ domaine = 'soin', collection = null, typePat
 }
 
 /** Date d'échéance du prochain soin pour une paire, à partir d'une date de référence. */
-export function calculerEcheanceSoin(paire, dateReference = paire.date_achat) {
+export function calculerEcheanceSoin(paire, dateReference = dateReferencePaire(paire)) {
   const delai = resoudreDelaiMois({
     domaine: 'soin',
     collection: paire.collection,
@@ -58,7 +58,15 @@ export const typeRappelAttendu = (paire) => (paire.mto ? 'fournisseur' : 'soin')
  * Échéance du rappel d'une paire, dans le domaine correspondant à sa nature.
  * Généralise `calculerEcheanceSoin` au suivi fournisseur des paires MTO.
  */
-export function calculerEcheancePaire(paire, dateReference = paire.date_achat) {
+/**
+ * Date à partir de laquelle court le délai du rappel d'une paire : la date de
+ * réception pour une paire MTO arrivée (c'est la remise au client qui lance
+ * le compte à rebours de l'entretien), la date d'achat sinon.
+ */
+export const dateReferencePaire = (paire) => (!paire.mto && paire.date_reception)
+  || paire.date_achat;
+
+export function calculerEcheancePaire(paire, dateReference = dateReferencePaire(paire)) {
   const delai = resoudreDelaiMois({
     domaine: typeRappelAttendu(paire),
     collection: paire.collection,
@@ -122,7 +130,7 @@ export function genererRappelPaire(paire, { origine = 'auto', dateReference } = 
     collection: paire.collection,
     typePatine: paire.type_patine,
   });
-  const dateEcheance = ajouterMois(dateReference ?? paire.date_achat, delaiMois);
+  const dateEcheance = ajouterMois(dateReference ?? dateReferencePaire(paire), delaiMois);
 
   const rappel = insererRappel({
     client_id: paire.client_id,

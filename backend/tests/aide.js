@@ -16,7 +16,7 @@ export async function demarrerServeurDeTest() {
 
   const { runSeed } = await import('../src/db/seed.js');
   const { creerApp } = await import('../src/app.js');
-  const { closeDb } = await import('../src/db/index.js');
+  const { closeDb, getDb } = await import('../src/db/index.js');
 
   runSeed({ silencieux: true });
 
@@ -38,9 +38,18 @@ export async function demarrerServeurDeTest() {
     return { status: reponse.status, corps: contenu };
   };
 
-  const connexion = async (email) => {
+  /**
+   * Connexion d'un compte de test. Le seed (et la création par un admin) lève
+   * le drapeau « mot de passe à changer » ; les tests métier n'ont pas à
+   * rejouer ce parcours, couvert par son propre fichier, d'où `pret`.
+   */
+  const connexion = async (email, { motDePasse = 'motdepassetest', pret = true } = {}) => {
+    if (pret) {
+      getDb().prepare('UPDATE utilisateur SET doit_changer_mdp = 0 WHERE email = ? COLLATE NOCASE')
+        .run(email);
+    }
     const { corps } = await appel('POST', '/auth/login', {
-      corps: { email, mot_de_passe: 'motdepassetest' },
+      corps: { email, mot_de_passe: motDePasse },
     });
     return corps.token;
   };
@@ -51,5 +60,5 @@ export async function demarrerServeurDeTest() {
     fs.rmSync(dossier, { recursive: true, force: true });
   };
 
-  return { appel, connexion, arreter };
+  return { appel, connexion, arreter, getDb };
 }

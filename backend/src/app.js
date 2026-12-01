@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
 import { config } from './config.js';
-import { authentifier } from './middleware/auth.js';
+import { authentifier, exigerMotDePasseAJour } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/erreurs.js';
 import authRoutes from './routes/auth.js';
 import clientsRoutes from './routes/clients.js';
@@ -19,6 +19,8 @@ import notesRoutes from './routes/notes.js';
 
 export function creerApp() {
   const app = express();
+  app.set('trust proxy', config.trustProxy);
+  app.disable('x-powered-by');
 
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: '1mb' }));
@@ -30,18 +32,20 @@ export function creerApp() {
 
   app.use('/api/auth', authRoutes);
 
-  // Tout le reste exige un JWT valide.
-  app.use('/api/dashboard', authentifier, dashboardRoutes);
-  app.use('/api/clients', authentifier, clientsRoutes);
-  app.use('/api/paires', authentifier, pairesRoutes);
-  app.use('/api/commandes', authentifier, commandesRoutes);
-  app.use('/api/soins', authentifier, soinsRoutes);
-  app.use('/api/rappels', authentifier, rappelsRoutes);
-  app.use('/api/evenements', authentifier, evenementsRoutes);
-  app.use('/api/stock', authentifier, stockRoutes);
-  app.use('/api/notes', authentifier, notesRoutes);
-  app.use('/api/referentiel', authentifier, referentielRoutes);
-  app.use('/api/admin', authentifier, adminRoutes);
+  // Tout le reste exige un JWT valide, et un mot de passe qui n'est plus le
+  // mot de passe initial.
+  const authentifie = [authentifier, exigerMotDePasseAJour];
+  app.use('/api/dashboard', authentifie, dashboardRoutes);
+  app.use('/api/clients', authentifie, clientsRoutes);
+  app.use('/api/paires', authentifie, pairesRoutes);
+  app.use('/api/commandes', authentifie, commandesRoutes);
+  app.use('/api/soins', authentifie, soinsRoutes);
+  app.use('/api/rappels', authentifie, rappelsRoutes);
+  app.use('/api/evenements', authentifie, evenementsRoutes);
+  app.use('/api/stock', authentifie, stockRoutes);
+  app.use('/api/notes', authentifie, notesRoutes);
+  app.use('/api/referentiel', authentifie, referentielRoutes);
+  app.use('/api/admin', authentifie, adminRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

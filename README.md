@@ -30,7 +30,9 @@ npm run dev           # http://localhost:5173
 Le serveur Vite proxifie `/api` vers `http://localhost:4000` : il n'y a aucune
 URL d'API à configurer côté client.
 
-**Comptes créés par le seed** (mot de passe `caulaincourt`) :
+**Comptes créés par le seed** (mot de passe initial `SEED_PASSWORD`, par défaut
+`caulaincourt`) — chaque compte doit **choisir un mot de passe personnel à sa
+première connexion** ; l'API refuse toute autre action d'ici là :
 
 | Email | Rôle | Portée |
 | --- | --- | --- |
@@ -39,6 +41,11 @@ URL d'API à configurer côté client.
 | `vendeur2@caulaincourt.paris` | vendeur | Caulaincourt Marais |
 | `vendeur3@caulaincourt.paris` | vendeur | Caulaincourt Saint-Germain |
 | `vendeur4@caulaincourt.paris` | vendeur | Caulaincourt Lyon |
+
+Un compte créé ou dont le mot de passe est réinitialisé par un admin (écran
+Paramètres) repasse par la même étape. Politique : 10 caractères minimum, au
+moins une lettre et un chiffre. Après 5 échecs de connexion sur un même compte
+(30 depuis une même IP), les tentatives sont refusées pendant 15 minutes.
 
 ### Avec Docker
 

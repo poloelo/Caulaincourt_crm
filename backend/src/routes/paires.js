@@ -11,6 +11,16 @@ import {
 } from '../services/rappels.js';
 import { aujourdhui } from '../utils/dates.js';
 
+/** Une paire ne peut rejoindre qu'une commande du même client. */
+export function verifierCommandeDuClient(db, commandeId, clientId) {
+  if (commandeId === null) return;
+  const commande = db.prepare('SELECT client_id FROM commande WHERE id = ?').get(commandeId);
+  if (!commande) throw ApiError.badRequest('Commande inconnue.');
+  if (commande.client_id !== clientId) {
+    throw ApiError.badRequest('Cette commande appartient à un autre client.');
+  }
+}
+
 const router = Router();
 
 function getPaire(id) {
@@ -167,6 +177,8 @@ router.post('/', asyncHandler(async (req, res) => {
     reference_shopify: texteOptionnel(req.body?.reference_shopify, 'reference_shopify', { max: 60 }),
   };
 
+  verifierCommandeDuClient(db, donnees.commande_id, client.id);
+
   // Paire + rappel dans la même transaction : pas de paire sans son rappel.
   const { paireId, rappel } = db.transaction(() => {
     const cree = creerPaireAvecRappel(donnees, client.boutique_referente_id, db);
@@ -182,7 +194,12 @@ router.patch('/:id', asyncHandler(async (req, res) => {
 
   const maj = {};
   if ('modele_libelle' in req.body) maj.modele_libelle = texteObligatoire(req.body.modele_libelle, 'modele_libelle', { max: 200 });
-  if ('modele_id' in req.body) maj.modele_id = entierOptionnel(req.body.modele_id, 'modele_id');
+  if ('modele_id' in req.body) {
+    maj.modele_id = entierOptionnel(req.body.modele_id, 'modele_id');
+    if (maj.modele_id !== null && !getDb().prepare('SELECT 1 FROM modele WHERE id = ?').get(maj.modele_id)) {
+      throw ApiError.badRequest('Modèle inconnu.');
+    }
+  }
   if ('collection' in req.body) maj.collection = texteOptionnel(req.body.collection, 'collection', { max: 80 });
   if ('forme' in req.body) maj.forme = texteOptionnel(req.body.forme, 'forme', { max: 80 });
   if ('type_patine' in req.body) maj.type_patine = texteOptionnel(req.body.type_patine, 'type_patine', { max: 80 });
@@ -215,6 +232,38 @@ router.patch('/:id', asyncHandler(async (req, res) => {
       mtoModifie,
       dateAchatModifiee,
       utilisateurId: req.utilisateur.id,
+    });
+  })();
+
+  res.json({ paire: getPaire(paire.id), rappels });
+}));
+
+/**
+ * POST /api/paires/:id/reception — une paire MTO est arrivée et remise au
+ * client. Acte métier explicite plutôt qu'une case décochée : il est daté, et
+ * c'est cette date qui lance le compte à rebours du premier entretien.
+ *
+ * Effets, dans une transaction : la paire n'est plus MTO, `date_reception` est
+ * renseignée, le suivi fournisseur ouvert est clôturé en « traité » et le
+ * rappel de soin est créé à date_reception + délai de soin.
+ */
+router.post('/:id/reception', asyncHandler(async (req, res) => {
+  const paire = getPaire(entierObligatoire(req.params.id, 'id'));
+  verifierEcriturePaire(req, paire);
+  if (!paire.mto) throw ApiError.badRequest('Cette paire n’est pas en fabrication sur commande (MTO).');
+
+  const dateReception = dateObligatoire(req.body?.date_reception ?? aujourdhui(), 'date_reception');
+  if (dateReception < paire.date_achat) {
+    throw ApiError.badRequest('La date de réception ne peut pas précéder la date de commande.');
+  }
+
+  const db = getDb();
+  const rappels = db.transaction(() => {
+    db.prepare(`
+      UPDATE paire SET mto = 0, date_reception = ?, updated_at = datetime('now') WHERE id = ?
+    `).run(dateReception, paire.id);
+    return resynchroniserRappelPaire(getPaire(paire.id), {
+      mtoModifie: true, utilisateurId: req.utilisateur.id,
     });
   })();
 

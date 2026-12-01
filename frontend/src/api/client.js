@@ -21,6 +21,13 @@ export const surSessionExpiree = (handler) => {
   return () => window.removeEventListener(EVENEMENT_SESSION_EXPIREE, handler);
 };
 
+/** Déclenché quand l'API exige un changement de mot de passe (réinitialisé par un admin en cours de session). */
+const EVENEMENT_MDP_A_CHANGER = 'crm:mot-de-passe-a-changer';
+export const surMotDePasseAChanger = (handler) => {
+  window.addEventListener(EVENEMENT_MDP_A_CHANGER, handler);
+  return () => window.removeEventListener(EVENEMENT_MDP_A_CHANGER, handler);
+};
+
 async function requete(methode, chemin, corps, { silencieuxSi401 = false } = {}) {
   const token = stockageToken.lire();
   const reponse = await fetch(`/api${chemin}`, {
@@ -37,6 +44,9 @@ async function requete(methode, chemin, corps, { silencieuxSi401 = false } = {})
   }
 
   const contenu = reponse.status === 204 ? null : await reponse.json().catch(() => null);
+  if (reponse.status === 403 && contenu?.details?.code === 'MOT_DE_PASSE_A_CHANGER') {
+    window.dispatchEvent(new CustomEvent(EVENEMENT_MDP_A_CHANGER));
+  }
   if (!reponse.ok) {
     throw new ErreurApi(reponse.status, contenu?.erreur ?? `Erreur ${reponse.status}`, contenu?.details);
   }
@@ -75,6 +85,8 @@ export const api = {
   creerPaire: (donnees) => requete('POST', '/paires', donnees),
   majPaire: (id, donnees) => requete('PATCH', `/paires/${id}`, donnees),
   supprimerPaire: (id) => requete('DELETE', `/paires/${id}`),
+  receptionnerPaire: (id, dateReception) =>
+    requete('POST', `/paires/${id}/reception`, { date_reception: dateReception }),
 
   soins: (params) => requete('GET', `/soins${qs(params)}`),
   creerSoin: (donnees) => requete('POST', '/soins', donnees),

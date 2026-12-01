@@ -11,6 +11,7 @@ export class ApiError extends Error {
   static forbidden(message = 'Accès refusé') { return new ApiError(403, message); }
   static notFound(message = 'Ressource introuvable') { return new ApiError(404, message); }
   static conflict(message, details) { return new ApiError(409, message, details); }
+  static tropDeTentatives(message, details) { return new ApiError(429, message, details); }
 }
 
 /** Enrobe un handler async pour que les rejets partent dans next(). */

@@ -28,7 +28,8 @@ export function authentifier(req, _res, next) {
   }
 
   const utilisateur = getDb().prepare(`
-    SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, b.nom AS boutique_nom
+    SELECT u.id, u.nom, u.email, u.role, u.boutique_id, u.actif, u.doit_changer_mdp,
+           b.nom AS boutique_nom
       FROM utilisateur u
       LEFT JOIN boutique b ON b.id = u.boutique_id
      WHERE u.id = ?
@@ -37,6 +38,20 @@ export function authentifier(req, _res, next) {
   if (!utilisateur || !utilisateur.actif) return next(ApiError.unauthorized('Compte inactif'));
 
   req.utilisateur = utilisateur;
+  return next();
+}
+
+/**
+ * Tant qu'un compte porte un mot de passe initial ou réinitialisé par un admin,
+ * il ne peut rien faire d'autre que le changer. Posé après `authentifier` sur
+ * toutes les routes métier ; les routes /api/auth en sont exemptées.
+ */
+export function exigerMotDePasseAJour(req, _res, next) {
+  if (req.utilisateur?.doit_changer_mdp) {
+    return next(new ApiError(403, 'Vous devez changer votre mot de passe avant de continuer.', {
+      code: 'MOT_DE_PASSE_A_CHANGER',
+    }));
+  }
   return next();
 }
 
