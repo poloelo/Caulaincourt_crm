@@ -28,7 +28,11 @@ export default function FormulaireRappel({ client, paires = [], onFermer, onCree
   const [envoi, setEnvoi] = useState(false);
 
   const maj = (champ) => (e) => setForm({ ...form, [champ]: e.target.value });
-  const typeChoisi = TYPES.find((t) => t.valeur === form.type);
+  // Un rappel de soin porte sur une paire : sans paire, le type n'est pas
+  // proposé (l'API le refuserait), et la paire devient obligatoire.
+  const types = paires.length > 0 ? TYPES : TYPES.filter((t) => t.valeur !== 'soin');
+  const typeChoisi = types.find((t) => t.valeur === form.type);
+  const paireObligatoire = form.type === 'soin';
 
   const soumettre = async (e) => {
     e.preventDefault();
@@ -58,7 +62,7 @@ export default function FormulaireRappel({ client, paires = [], onFermer, onCree
         <div className="grille-form">
           <Champ label="Type" aide={typeChoisi?.aide}>
             <select value={form.type} onChange={maj('type')}>
-              {TYPES.map((t) => <option key={t.valeur} value={t.valeur}>{t.libelle}</option>)}
+              {types.map((t) => <option key={t.valeur} value={t.valeur}>{t.libelle}</option>)}
             </select>
           </Champ>
 
@@ -80,9 +84,12 @@ export default function FormulaireRappel({ client, paires = [], onFermer, onCree
         </Champ>
 
         {paires.length > 0 && (
-          <Champ label="Paire concernée" aide="Facultatif — laisse vide pour un rappel client.">
-            <select value={form.paire_id} onChange={maj('paire_id')}>
-              <option value="">— Aucune paire —</option>
+          <Champ
+            label={paireObligatoire ? 'Paire concernée *' : 'Paire concernée'}
+            aide={paireObligatoire ? 'Le soin porte sur quelle paire ?' : 'Facultatif — laisser vide pour un rappel client.'}
+          >
+            <select value={form.paire_id} onChange={maj('paire_id')} required={paireObligatoire}>
+              <option value="">{paireObligatoire ? '— Choisir la paire —' : '— Aucune paire —'}</option>
               {paires.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.modele_libelle} — achetée le {formatDate(p.date_achat)}

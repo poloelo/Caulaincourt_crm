@@ -38,7 +38,10 @@ export function resoudreDelaiMois({ domaine = 'soin', collection = null, typePat
      LIMIT 1
   `).get(domaine, typePatine ?? '', collection ?? '');
 
-  return regle?.delai_mois ?? config.delaiSoinMoisParDefaut;
+  if (regle) return regle.delai_mois;
+  // Aucune règle active pour ce domaine : défaut du domaine, et non le délai
+  // de soin pour tout le monde.
+  return domaine === 'fournisseur' ? config.delaiFournisseurMoisParDefaut : config.delaiSoinMoisParDefaut;
 }
 
 /** Date d'échéance du prochain soin pour une paire, à partir d'une date de référence. */

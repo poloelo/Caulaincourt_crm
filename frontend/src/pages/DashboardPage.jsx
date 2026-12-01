@@ -80,7 +80,8 @@ function RelancesDuJour({ relances, total, aujourdhui, portee, onAction, enCours
                   {r.modele_libelle ? ` · ${r.modele_libelle}` : ''}
                   {r.client_telephone ? ` · ${r.client_telephone}` : ''}
                   {portee.globale ? ` · ${r.boutique_assignee_nom}` : ''}
-                  {r.nb_reports > 0 ? ` · reporté ×${r.nb_reports}` : ''}
+                  {r.nb_reports === 1 ? ' · reporté ×1' : ''}
+                  {r.nb_reports >= 2 && <span className="echeance__reports echeance__reports--alerte"> reporté ×{r.nb_reports}</span>}
                 </span>
                 <span className={`etiquette etiquette--${echeance.niveau}`}>
                   {echeance.texte} — {formatDate(r.date_echeance)}

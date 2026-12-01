@@ -154,6 +154,20 @@ function upsertRegleRelance(db) {
   inserer.run('soin', config.delaiSoinMoisParDefaut);
   inserer.run('fournisseur', config.delaiFournisseurMoisParDefaut);
 
+  // La migration 002 crée la règle fournisseur avec un délai de 3 mois codé en
+  // dur, avant que le seed ne passe : DELAI_FOURNISSEUR_MOIS était donc
+  // ignoré, même sur une installation neuve. Tant qu'aucune paire n'a été
+  // saisie (installation initiale), les délais globaux suivent la
+  // configuration ; ensuite, l'écran Paramètres fait foi.
+  if (db.prepare('SELECT COUNT(*) AS n FROM paire').get().n === 0) {
+    const aligner = db.prepare(`
+      UPDATE regle_relance SET delai_mois = ?, updated_at = datetime('now')
+       WHERE domaine = ? AND scope_type = 'global' AND delai_mois <> ?
+    `);
+    aligner.run(config.delaiSoinMoisParDefaut, 'soin', config.delaiSoinMoisParDefaut);
+    aligner.run(config.delaiFournisseurMoisParDefaut, 'fournisseur', config.delaiFournisseurMoisParDefaut);
+  }
+
   return Object.fromEntries(db.prepare(`
     SELECT domaine, delai_mois FROM regle_relance WHERE scope_type = 'global'
   `).all().map((r) => [r.domaine, r.delai_mois]));

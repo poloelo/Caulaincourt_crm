@@ -2,6 +2,7 @@ import { ApiError } from '../utils/erreurs.js';
 import { estAdmin } from '../middleware/auth.js';
 
 export const VISIBILITES = ['perso', 'boutique', 'globale'];
+export const STATUTS_EVENEMENT = ['prevu', 'honore', 'annule'];
 
 /**
  * Prédicat SQL « cet utilisateur a-t-il le droit de voir cet événement ».

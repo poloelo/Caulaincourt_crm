@@ -213,6 +213,13 @@ a { color: inherit; }
 .echeance--retard strong, .echeance--retard span:first-of-type { color: var(--retard); }
 .echeance--aujourdhui strong, .echeance--aujourdhui span:first-of-type { color: var(--aujourdhui); }
 .echeance__reports { font-style: italic; }
+/* Reporté 2 fois ou plus : signal métier (client injoignable, relance mal
+   calibrée) — doit se voir dans une longue file, pas seulement en italique. */
+.echeance__reports--alerte {
+  font-style: normal; font-weight: 600; align-self: flex-start;
+  margin-top: .15rem; padding: .05rem .45rem; border-radius: 999px;
+  background: var(--retard-fond, #fbeaea); color: var(--retard);
+}
 
 /* --- Formulaires --------------------------------------------------------- */
 
@@ -353,7 +360,11 @@ textarea { resize: vertical; }
 .pastille--fournisseur { background: var(--ton-fournisseur); }
 .pastille--vip { background: var(--ton-vip); }
 .pastille--libre { background: var(--ton-libre); }
-.pastille--evenement { background: var(--ton-evenement); }
+.pastille--evenement { background: var(--ton-evenement); border-radius: 2px; }
+/* Agenda soldé : honoré ou annulé, il reste visible mais s'efface. */
+.pastille--soldee { opacity: .35; }
+.calendrier__legende-groupe { display: inline-flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.calendrier__legende-titre { font-weight: 600; color: var(--encre-douce); }
 
 .type-rappel { display: inline-flex; align-items: center; white-space: nowrap; }
 .etoile-vip { margin-right: .3rem; font-size: .9em; }
@@ -488,3 +499,7 @@ textarea { resize: vertical; }
   text-align: center; line-height: 1.6;
 }
 .connexion__aide code { background: var(--accent-fond); padding: .05rem .3rem; border-radius: 3px; font-size: .95em; }
+
+/* Événement annulé : conservé pour l'historique, mais visiblement hors jeu. */
+.ligne--annulee td { color: var(--encre-tres-douce); }
+.ligne--annulee td:nth-child(2) { text-decoration: line-through; }

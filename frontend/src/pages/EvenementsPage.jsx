@@ -7,8 +7,11 @@ import {
   Alerte, Badge, Bouton, Carte, Champ, Chargement, Modale, Vide,
 } from '../components/ui.jsx';
 import {
-  AIDE_VISIBILITE, LIBELLE_VISIBILITE, dateDuJour, formatDate,
+  AIDE_VISIBILITE, LIBELLE_VISIBILITE, dateDuJour, dateLocaleIso, formatDate,
 } from '../lib/format.js';
+
+export const LIBELLE_STATUT_EVENEMENT = { prevu: 'Prévu', honore: 'Honoré', annule: 'Annulé' };
+const TON_STATUT_EVENEMENT = { prevu: 'ouvert', honore: 'succes', annule: 'neutre' };
 
 function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnregistre }) {
   const { estAdmin, utilisateur } = useAuth();
@@ -89,6 +92,11 @@ function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnre
         <Champ label="Note">
           <textarea rows="3" value={form.note} onChange={maj('note')} />
         </Champ>
+        <p className="note-info">
+          L’agenda sert aux rendez-vous et à l’organisation de la boutique. Pour ne pas
+          oublier de <strong>relancer un client</strong>, créez plutôt un rappel depuis sa
+          fiche : seuls les rappels entrent dans la file « Rappels » et les relances du jour.
+        </p>
         <div className="modale__actions">
           <Bouton onClick={onFermer}>Annuler</Bouton>
           <Bouton variante="primaire" type="submit" disabled={envoi}>
@@ -100,12 +108,19 @@ function ModaleEvenement({ evenement = null, boutiqueParDefaut, onFermer, onEnre
   );
 }
 
+const jourPrecedent = (iso) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() - 1);
+  return dateLocaleIso(d);
+};
+
 export default function EvenementsPage() {
   const { estAdmin } = useAuth();
   const { boutiques } = useReferentiel();
   const [boutiqueId, setBoutiqueId] = useState('');
   const [visibilite, setVisibilite] = useState('');
-  const [aVenir, setAVenir] = useState(true);
+  // 'a_venir' | 'a_solder' (passés encore « prévus ») | 'tous'
+  const [periode, setPeriode] = useState('a_venir');
   const [evenements, setEvenements] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [modale, setModale] = useState(null);
@@ -114,13 +129,26 @@ export default function EvenementsPage() {
     try {
       const params = { visibilite };
       if (estAdmin && boutiqueId) params.boutique_id = boutiqueId;
-      if (aVenir) params.du = dateDuJour();
+      if (periode === 'a_venir') params.du = dateDuJour();
+      if (periode === 'a_solder') {
+        params.statut = 'prevu';
+        params.au = jourPrecedent(dateDuJour());
+      }
       const { evenements: liste } = await api.evenements(params);
       setEvenements(liste);
     } catch (e) {
       setErreur(e.message);
     }
-  }, [estAdmin, boutiqueId, aVenir, visibilite]);
+  }, [estAdmin, boutiqueId, periode, visibilite]);
+
+  const changerStatut = async (evenement, statut) => {
+    try {
+      await api.majEvenement(evenement.id, { statut });
+      await charger();
+    } catch (e) {
+      setErreur(e.message);
+    }
+  };
 
   useEffect(() => { charger(); }, [charger]);
 
@@ -151,8 +179,9 @@ export default function EvenementsPage() {
         <div className="filtres">
           <label className="filtre">
             <span>Période</span>
-            <select value={aVenir ? 'a_venir' : 'tous'} onChange={(e) => setAVenir(e.target.value === 'a_venir')}>
+            <select value={periode} onChange={(e) => setPeriode(e.target.value)}>
               <option value="a_venir">À venir</option>
+              <option value="a_solder">Passés à solder</option>
               <option value="tous">Tout l’historique</option>
             </select>
           </label>
@@ -189,6 +218,7 @@ export default function EvenementsPage() {
               <tr>
                 <th>Date</th>
                 <th>Titre</th>
+                <th>Statut</th>
                 <th>Visibilité</th>
                 <th>Note</th>
                 {estAdmin && <th>Boutique</th>}
@@ -198,7 +228,7 @@ export default function EvenementsPage() {
             </thead>
             <tbody>
               {evenements.map((e) => (
-                <tr key={e.id}>
+                <tr key={e.id} className={e.statut === 'annule' ? 'ligne--annulee' : ''}>
                   <td>
                     <strong>{formatDate(e.date)}</strong>
                     {e.heure && <div className="cellule__secondaire">{e.heure}</div>}
@@ -214,6 +244,12 @@ export default function EvenementsPage() {
                     )}
                   </td>
                   <td>
+                    <Badge ton={TON_STATUT_EVENEMENT[e.statut]}>{LIBELLE_STATUT_EVENEMENT[e.statut]}</Badge>
+                    {e.statut === 'prevu' && e.date < dateDuJour() && (
+                      <div className="cellule__secondaire">passé, à solder</div>
+                    )}
+                  </td>
+                  <td>
                     <Badge ton={`visibilite-${e.visibilite}`}>{LIBELLE_VISIBILITE[e.visibilite]}</Badge>
                   </td>
                   <td className="cellule__secondaire">{e.note ?? '—'}</td>
@@ -222,6 +258,14 @@ export default function EvenementsPage() {
                   <td className="table__actions">
                     {e.modifiable ? (
                       <div className="actions-ligne">
+                        {e.statut === 'prevu' ? (
+                          <>
+                            <Bouton taille="petit" variante="primaire" onClick={() => changerStatut(e, 'honore')}>Honoré</Bouton>
+                            <Bouton taille="petit" onClick={() => changerStatut(e, 'annule')}>Annulé</Bouton>
+                          </>
+                        ) : (
+                          <Bouton taille="petit" onClick={() => changerStatut(e, 'prevu')}>Rétablir</Bouton>
+                        )}
                         <Bouton taille="petit" onClick={() => setModale(e)}>Modifier</Bouton>
                         <Bouton variante="fantome" taille="petit" onClick={() => supprimer(e)}>Supprimer</Bouton>
                       </div>

@@ -18,7 +18,22 @@ const STATUTS = ['a_traiter', 'traite', 'ignore'];
 // Types que l'équipe peut créer à la main. Les rappels VIP naissent du statut
 // du client, pas d'une saisie ; les rappels fournisseur naissent d'une commande
 // MTO — les proposer ici créerait des doublons difficiles à expliquer.
-const TYPES_MANUELS = ['soin', 'renouvellement', 'libre', 'autre'];
+// `autre` n'est plus proposé : valeur historique (v1), conservée par le CHECK
+// de la table pour les lignes migrées mais plus créée.
+const TYPES_MANUELS = ['soin', 'renouvellement', 'libre'];
+
+/**
+ * Un rappel ne peut être assigné qu'à un utilisateur actif qui peut le
+ * traiter : un vendeur de la boutique assignée, ou un admin.
+ */
+function verifierAssignation(db, utilisateurId, boutiqueId) {
+  if (utilisateurId === null) return;
+  const u = db.prepare('SELECT role, boutique_id, actif FROM utilisateur WHERE id = ?').get(utilisateurId);
+  if (!u || !u.actif) throw ApiError.badRequest('Utilisateur assigné inconnu ou désactivé.');
+  if (u.role !== 'admin' && u.boutique_id !== boutiqueId) {
+    throw ApiError.badRequest('Ce vendeur n’appartient pas à la boutique chargée du rappel.');
+  }
+}
 
 const SELECT_RAPPEL = `
   SELECT r.*,
@@ -56,6 +71,7 @@ router.get('/', asyncHandler(async (req, res) => {
     { obligatoire: false, defaut: 'a_traiter' });
   const type = valeurParmi(req.query.type, 'type', TYPES_RAPPEL, { obligatoire: false });
   const echeanceAvant = dateOptionnelle(req.query.echeance_avant, 'echeance_avant');
+  const reportsMin = entierOptionnel(req.query.reports_min, 'reports_min', { min: 1, max: 1000 });
   const recherche = texteOptionnel(req.query.q, 'q', { max: 100 });
   const clientId = entierOptionnel(req.query.client_id, 'client_id');
   const limite = entierOptionnel(req.query.limite, 'limite', { min: 1, max: 500 }) ?? 200;
@@ -66,6 +82,7 @@ router.get('/', asyncHandler(async (req, res) => {
   if (statut !== 'tous') { conditions.push('r.statut = @statut'); params.statut = statut; }
   if (type) { conditions.push('r.type = @type'); params.type = type; }
   if (echeanceAvant) { conditions.push('r.date_echeance <= @echeance_avant'); params.echeance_avant = echeanceAvant; }
+  if (reportsMin !== null) { conditions.push('r.nb_reports >= @reports_min'); params.reports_min = reportsMin; }
   if (clientId !== null) { conditions.push('r.client_id = @client_id'); params.client_id = clientId; }
   if (recherche) {
     conditions.push(`(c.nom LIKE @like COLLATE NOCASE
@@ -83,8 +100,20 @@ router.get('/', asyncHandler(async (req, res) => {
      LIMIT @limite
   `).all(params);
 
+  // Total sur le filtre : sans lui, une file plus longue que `limite` serait
+  // tronquée sans que personne ne le sache.
+  const { total } = getDb().prepare(`
+    SELECT COUNT(*) AS total
+      FROM rappel r
+      JOIN client c ON c.id = r.client_id
+      LEFT JOIN paire p ON p.id = r.paire_id
+      ${where}
+  `).get(Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'limite')));
+
   res.json({
     rappels,
+    total,
+    limite,
     aujourdhui: aujourdhui(),
     stats: statistiquesRappels({ boutiqueId }),
   });
@@ -110,6 +139,12 @@ router.post('/', asyncHandler(async (req, res) => {
   }
 
   const type = valeurParmi(req.body?.type, 'type', TYPES_MANUELS, { obligatoire: false, defaut: 'soin' });
+  // Un rappel de soin sans paire ne dit pas quoi entretenir : il serait
+  // inexploitable dans la file, et échapperait à l'unicité « un soin ouvert
+  // par paire ». Pour une relance client générale : type « libre ».
+  if (type === 'soin' && paireId === null) {
+    throw ApiError.badRequest('Un rappel de soin doit préciser la paire concernée (sinon, choisissez « Personnalisé »).');
+  }
   // Un rappel « libre » n'a de sens que s'il porte son intitulé : c'est la
   // seule chose qui dira à l'équipe pourquoi elle doit rappeler ce client.
   const libelle = type === 'libre'
@@ -131,6 +166,10 @@ router.post('/', asyncHandler(async (req, res) => {
     assigne_a: entierOptionnel(req.body?.assigne_a, 'assigne_a'),
     commentaire: texteOptionnel(req.body?.commentaire, 'commentaire'),
   };
+  if (!db.prepare('SELECT 1 FROM boutique WHERE id = ?').get(boutiqueAssignee)) {
+    throw ApiError.badRequest('Boutique assignée inconnue.');
+  }
+  verifierAssignation(db, donnees.assigne_a, boutiqueAssignee);
 
   // Les index uniques partiels refusent un second rappel ouvert du même type
   // sur une paire (soin/fournisseur) ou sur un client (rappels annuels VIP).
@@ -189,6 +228,10 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     maj.boutique_assignee_id = entierObligatoire(req.body.boutique_assignee_id, 'boutique_assignee_id');
   }
   if (Object.keys(maj).length === 0) throw ApiError.badRequest('Aucun champ à mettre à jour.');
+  if ('assigne_a' in maj || 'boutique_assignee_id' in maj) {
+    verifierAssignation(db, maj.assigne_a !== undefined ? maj.assigne_a : rappel.assigne_a,
+      maj.boutique_assignee_id ?? rappel.boutique_assignee_id);
+  }
 
   const affectations = Object.keys(maj).map((k) => `${k} = @${k}`).join(', ');
   const cloture = maj.statut === 'traite' || maj.statut === 'ignore';

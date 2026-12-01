@@ -154,7 +154,7 @@ en place. Hors Docker : arrêter l'API, puis
 | `npm run demo:purge` | Retire le jeu de démonstration d'une base en service (`-- --appliquer`) |
 | `npm run sauvegarde` | Sauvegarde immédiate de la base (rotation comprise) |
 | `npm run restauration -- <fichier>` | Restaure une sauvegarde (API arrêtée) |
-| `npm test` | Tests unitaires + tests d'API (83 tests) |
+| `npm test` | Tests unitaires + tests d'API (89 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
 
 ---

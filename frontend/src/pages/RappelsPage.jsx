@@ -56,7 +56,9 @@ function ModaleReport({ rappel, onFermer, onReporte }) {
 export default function RappelsPage() {
   const { estAdmin } = useAuth();
   const { boutiques } = useReferentiel();
-  const [filtres, setFiltres] = useState({ statut: 'a_traiter', type: '', boutique_id: '', q: '' });
+  const [filtres, setFiltres] = useState({
+    statut: 'a_traiter', type: '', boutique_id: '', q: '', reports_min: '',
+  });
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [message, setMessage] = useState(null);
@@ -65,7 +67,9 @@ export default function RappelsPage() {
 
   const charger = useCallback(async () => {
     try {
-      const params = { statut: filtres.statut, type: filtres.type, q: filtres.q };
+      const params = {
+        statut: filtres.statut, type: filtres.type, q: filtres.q, reports_min: filtres.reports_min,
+      };
       if (estAdmin && filtres.boutique_id) params.boutique_id = filtres.boutique_id;
       setDonnees(await api.rappels(params));
     } catch (e) {
@@ -98,7 +102,7 @@ export default function RappelsPage() {
   if (erreur && !donnees) return <Alerte>{erreur}</Alerte>;
   if (!donnees) return <Chargement />;
 
-  const { rappels, stats, aujourdhui } = donnees;
+  const { rappels, stats, aujourdhui, total } = donnees;
 
   return (
     <div className="page">
@@ -137,6 +141,17 @@ export default function RappelsPage() {
             </select>
           </label>
 
+          <label className="filtre">
+            <span>Reports</span>
+            <select
+              value={filtres.reports_min}
+              onChange={(e) => setFiltres({ ...filtres, reports_min: e.target.value })}
+            >
+              <option value="">Tous</option>
+              <option value="2">Reportés 2 fois ou plus</option>
+            </select>
+          </label>
+
           {estAdmin && (
             <label className="filtre">
               <span>Boutique</span>
@@ -164,6 +179,12 @@ export default function RappelsPage() {
 
       <Alerte onFermer={() => setErreur(null)}>{erreur}</Alerte>
       <Alerte ton="succes" onFermer={() => setMessage(null)}>{message}</Alerte>
+      {total > rappels.length && (
+        <Alerte ton="info">
+          {total} rappels correspondent à ce filtre : seuls les {rappels.length} premiers (par échéance)
+          sont affichés. Affinez le filtre (type, boutique, recherche) pour voir les suivants.
+        </Alerte>
+      )}
 
       {rappels.length === 0 ? (
         <Vide titre="Aucun rappel sur ce filtre">
@@ -193,7 +214,14 @@ export default function RappelsPage() {
                       <div className={`echeance echeance--${ouvert ? echeance.niveau : 'clos'}`}>
                         <strong>{formatDate(r.date_echeance)}</strong>
                         {ouvert && <span>{echeance.texte}</span>}
-                        {r.nb_reports > 0 && <span className="echeance__reports">reporté ×{r.nb_reports}</span>}
+                        {r.nb_reports > 0 && (
+                          <span
+                            className={`echeance__reports${r.nb_reports >= 2 ? ' echeance__reports--alerte' : ''}`}
+                            title={r.nb_reports >= 2 ? 'Client difficile à joindre ? Changez de canal ou de moment.' : undefined}
+                          >
+                            reporté ×{r.nb_reports}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td>

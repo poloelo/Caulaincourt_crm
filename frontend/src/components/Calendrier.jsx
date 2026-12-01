@@ -5,6 +5,13 @@ import {
   LIBELLE_TYPE_RAPPEL, LIBELLE_VISIBILITE, TON_TYPE_RAPPEL, formatNomClient, titreRappel,
 } from '../lib/format.js';
 
+const LIBELLE_STATUT_EVENEMENT = { honore: 'honoré', annule: 'annulé' };
+
+/** Classe de pastille : forme carrée pour l'agenda, ronde pour les relances. */
+const classePastille = (e) => (e.genre === 'evenement'
+  ? `pastille pastille--evenement${e.statut && e.statut !== 'prevu' ? ' pastille--soldee' : ''}`
+  : `pastille pastille--${TON_TYPE_RAPPEL[e.type] ?? 'libre'}`);
+
 const JOURS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
   'septembre', 'octobre', 'novembre', 'décembre'];
@@ -94,7 +101,7 @@ export default function Calendrier({ donnees, mois, onChangerMois, aujourdhui })
                 {entrees.slice(0, 4).map((e) => (
                   <span
                     key={`${e.genre}-${e.id}`}
-                    className={`pastille pastille--${e.genre === 'evenement' ? 'evenement' : TON_TYPE_RAPPEL[e.type] ?? 'libre'}`}
+                    className={classePastille(e)}
                     title={e.genre === 'evenement' ? e.titre : titreRappel(e)}
                   />
                 ))}
@@ -105,12 +112,20 @@ export default function Calendrier({ donnees, mois, onChangerMois, aujourdhui })
         })}
       </div>
 
+      {/* Deux natures d'entrées, deux groupes : les relances (rappels, avec
+          une file de traitement) et l'agenda (événements, simples repères). */}
       <div className="calendrier__legende">
-        <span><span className="pastille pastille--soin" /> Soin</span>
-        <span><span className="pastille pastille--fournisseur" /> Fournisseur</span>
-        <span><span className="pastille pastille--vip" /> VIP</span>
-        <span><span className="pastille pastille--libre" /> Personnalisé</span>
-        <span><span className="pastille pastille--evenement" /> Événement / RDV</span>
+        <span className="calendrier__legende-groupe">
+          <span className="calendrier__legende-titre">Relances</span>
+          <span><span className="pastille pastille--soin" /> Soin</span>
+          <span><span className="pastille pastille--fournisseur" /> Fournisseur</span>
+          <span><span className="pastille pastille--vip" /> VIP</span>
+          <span><span className="pastille pastille--libre" /> Personnalisé</span>
+        </span>
+        <span className="calendrier__legende-groupe">
+          <span className="calendrier__legende-titre">Agenda</span>
+          <span><span className="pastille pastille--evenement" /> Événement / RDV</span>
+        </span>
       </div>
 
       {detail && (
@@ -125,12 +140,13 @@ export default function Calendrier({ donnees, mois, onChangerMois, aujourdhui })
             <ul className="calendrier__liste">
               {detail.map((e) => (
                 <li key={`${e.genre}-${e.id}`}>
-                  <span className={`pastille pastille--${e.genre === 'evenement' ? 'evenement' : TON_TYPE_RAPPEL[e.type] ?? 'libre'}`} />
+                  <span className={classePastille(e)} />
                   {e.genre === 'evenement' ? (
                     <span>
                       <strong>{e.heure ? `${e.heure} · ` : ''}{e.titre}</strong>
                       <span className="cellule__secondaire">
                         {' '}{e.boutique_nom} · {LIBELLE_VISIBILITE[e.visibilite] ?? '—'}
+                        {LIBELLE_STATUT_EVENEMENT[e.statut] ? ` · ${LIBELLE_STATUT_EVENEMENT[e.statut]}` : ''}
                       </span>
                     </span>
                   ) : (

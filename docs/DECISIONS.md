@@ -110,6 +110,18 @@ consulter la fiche d'un client rattaché ailleurs, sans pouvoir la modifier.
   | Ajouter une paire, enregistrer un soin | oui | oui, pour **sa** boutique | oui |
   | Traiter un rappel | oui | non (403) | oui |
   | Transférer un client à une autre boutique | non | non | oui |
+  | Lire les commandes et paires du client (prix, réf. Shopify) | oui | oui | oui |
+  | Modifier / supprimer une paire | si vendue par sa boutique | si vendue par sa boutique | oui |
+  | Voir les compteurs par boutique (`GET /admin/boutiques`) | non | non | oui |
+
+- **Lecture des ventes (arbitré le 1er décembre 2026).** Les commandes et les
+  paires suivent la fiche client : leur lecture est ouverte à toutes les
+  boutiques, car le dossier client n'a de sens que complet (savoir qu'un client
+  a acheté une paire à Lyon est précisément ce qui permet de bien le servir à
+  Paris). Ce n'était jusque-là qu'une conséquence non examinée du code ; c'est
+  désormais une décision. Les **compteurs par boutique** (clients, rappels
+  ouverts), eux, sont une donnée de pilotage : `GET /api/admin/boutiques` ne
+  renvoie à un vendeur que l'identité des boutiques (id, nom, ville).
 
 - Un vendeur qui vend à un client d'une autre boutique enregistre bien la vente
   au compte de sa propre boutique (`paire.boutique_vente_id`), mais le rappel
@@ -349,3 +361,32 @@ produites : 8 VIP sur 30 (une première version en mettait 10, soit un tiers, au
 lieu du quart demandé), et une ou deux alertes de stock par boutique (une
 première version en produisait 16 sur 44 — le tableau de bord avait l'air en
 panne de tout).
+
+---
+
+## #12 — Les événements ont un statut, pas les relances d'agenda
+
+**Décision (1er décembre 2026).** Un événement porte un statut minimal :
+`prevu`, `honore`, `annule`. La liste propose « Honoré » / « Annulé » en un clic,
+un filtre « Passés à solder », et le calendrier efface (sans les masquer) les
+événements soldés.
+
+**Pourquoi pas la fusion rappel / événement.** L'audit proposait aussi de
+fusionner les deux objets. Rejeté pour la livraison : le rappel porte un cycle
+de vie riche (reports comptés, reconduction VIP, clôture par un soin) que
+l'événement n'a pas à hériter. La frontière est rendue explicite à la place :
+légende du calendrier en deux groupes (« Relances » / « Agenda », pastille ronde
+ou carrée), et un renvoi dans le formulaire d'événement vers la fiche client
+pour toute relance à ne pas oublier.
+
+---
+
+## #13 — Réception d'une paire MTO : un acte daté
+
+**Décision (1er décembre 2026).** L'arrivée d'une paire MTO passe par l'action
+« Paire reçue » (`POST /api/paires/:id/reception`) plutôt que par une case
+décochée. La date de réception est enregistrée (`paire.date_reception`) et
+c'est elle qui lance le délai du premier entretien : une paire commandée en
+janvier et remise en mai est entretenue à partir de mai. Décocher MTO dans le
+formulaire de modification reste possible pour corriger une saisie ; le rappel
+de soin part alors de la date d'achat.

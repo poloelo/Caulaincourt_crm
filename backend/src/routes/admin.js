@@ -17,10 +17,18 @@ const DOMAINES_RELANCE = ['soin', 'fournisseur'];
 
 // --- Boutiques --------------------------------------------------------------
 // Lecture ouverte à tous (les listes déroulantes en ont besoin), écriture admin.
+// Les compteurs par boutique (clients, rappels ouverts) sont une donnée de
+// pilotage : réservés aux admins, un vendeur ne reçoit que l'identité.
 
-router.get('/boutiques', asyncHandler(async (_req, res) => {
-  res.json({
-    boutiques: getDb().prepare(`
+router.get('/boutiques', asyncHandler(async (req, res) => {
+  const db = getDb();
+  if (!estAdmin(req)) {
+    return res.json({
+      boutiques: db.prepare('SELECT id, nom, ville, actif FROM boutique ORDER BY nom').all(),
+    });
+  }
+  return res.json({
+    boutiques: db.prepare(`
       SELECT b.*,
              (SELECT COUNT(*) FROM client c WHERE c.boutique_referente_id = b.id) AS nb_clients,
              (SELECT COUNT(*) FROM rappel r

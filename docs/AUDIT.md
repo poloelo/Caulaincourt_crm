@@ -43,6 +43,24 @@ Passe de correction des quatre bloquants et du nettoyage sans arbitrage requis.
 | Absence de `vente_produit` | **reporté** — sera traité comme demande séparée |
 | Rappel `soin` sans paire, type `autre`, délai fournisseur, reports multiples | **non traité** dans cette passe |
 
+## État au 1er décembre 2026
+
+Passe de livraison (lots 1 à 3). `npm test` → **89/89**.
+
+| Constat | État |
+| --- | --- |
+| Réception MTO non atteignable depuis l'interface (pas d'écran de modification de paire) | **corrigé** — action « Paire reçue » datée, modification / suppression de paire et de soin |
+| Rappel/événement, cycle de vie des événements | **corrigé** — statut prévu / honoré / annulé, légende en deux groupes (DECISIONS #12) |
+| Cloisonnement en lecture | **arbitré** — lecture des ventes ouverte et documentée, compteurs réservés aux admins (DECISIONS #4) |
+| Rappel `soin` sans paire | **corrigé** — paire obligatoire côté API et formulaire |
+| Type `autre` | **corrigé** — retiré des types créables (valeur historique) |
+| Délai fournisseur | **corrigé** — défaut par domaine, configuration appliquée à l'installation |
+| Rappel reporté plusieurs fois | **corrigé** — badge à partir de 2 reports, filtre dédié |
+| Liste des rappels tronquée à 200 sans le dire | **corrigé** — total renvoyé, avertissement affiché |
+| Légende du calendrier | **corrigé** |
+| Absence de `vente_produit` / CA des soins | **reporté** — hors périmètre de la livraison |
+| Écran Commandes transverse | **non traité** |
+
 Une conséquence à surveiller, née de la correction du bloquant n° 2 : le rappel
 de soin d'une paire MTO réceptionnée est calculé depuis `date_achat + délai`,
 c'est-à-dire depuis la date de **commande**. Une paire commandée il y a plus que

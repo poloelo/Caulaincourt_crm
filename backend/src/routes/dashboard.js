@@ -49,7 +49,7 @@ router.get('/calendrier', asyncHandler(async (req, res) => {
   // La portée boutique ne s'y ajoute que pour un admin (cf. services/evenements.js).
   const droits = predicatVisibilite(req);
   const evenements = db.prepare(`
-    SELECT e.id, e.titre, e.date, e.heure, e.note, e.visibilite,
+    SELECT e.id, e.titre, e.date, e.heure, e.note, e.visibilite, e.statut,
            b.nom AS boutique_nom, c.nom AS client_nom, c.prenom AS client_prenom
       FROM evenement e
       JOIN boutique b ON b.id = e.boutique_id

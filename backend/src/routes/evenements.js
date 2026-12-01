@@ -7,7 +7,7 @@ import {
 } from '../utils/validation.js';
 import { boutiqueDePortee, verifierEcritureBoutique, estAdmin } from '../middleware/auth.js';
 import {
-  VISIBILITES, predicatVisibilite, peutEcrireEvenement, exigerEcritureEvenement,
+  VISIBILITES, STATUTS_EVENEMENT, predicatVisibilite, peutEcrireEvenement, exigerEcritureEvenement,
 } from '../services/evenements.js';
 
 const router = Router();
@@ -48,6 +48,7 @@ router.get('/', asyncHandler(async (req, res) => {
   const du = dateOptionnelle(req.query.du, 'du');
   const au = dateOptionnelle(req.query.au, 'au');
   const visibilite = valeurParmi(req.query.visibilite, 'visibilite', VISIBILITES, { obligatoire: false });
+  const statut = valeurParmi(req.query.statut, 'statut', STATUTS_EVENEMENT, { obligatoire: false });
   const limite = entierOptionnel(req.query.limite, 'limite', { min: 1, max: 500 }) ?? 200;
 
   const droits = predicatVisibilite(req);
@@ -64,6 +65,7 @@ router.get('/', asyncHandler(async (req, res) => {
   if (du) { conditions.push('e.date >= @du'); params.du = du; }
   if (au) { conditions.push('e.date <= @au'); params.au = au; }
   if (visibilite) { conditions.push('e.visibilite = @visibilite'); params.visibilite = visibilite; }
+  if (statut) { conditions.push('e.statut = @statut'); params.statut = statut; }
 
   const evenements = getDb().prepare(`
     ${SELECT_EVENEMENT}
@@ -75,6 +77,7 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json({
     evenements: evenements.map((e) => ({ ...e, modifiable: peutEcrireEvenement(req, e) })),
     visibilites: VISIBILITES,
+    statuts: STATUTS_EVENEMENT,
   });
 }));
 
@@ -127,7 +130,16 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if ('date' in req.body) maj.date = dateObligatoire(req.body.date, 'date');
   if ('heure' in req.body) maj.heure = texteOptionnel(req.body.heure, 'heure', { max: 5 });
   if ('note' in req.body) maj.note = texteOptionnel(req.body.note, 'note');
-  if ('client_id' in req.body) maj.client_id = entierOptionnel(req.body.client_id, 'client_id');
+  if ('client_id' in req.body) {
+    maj.client_id = entierOptionnel(req.body.client_id, 'client_id');
+    if (maj.client_id !== null && !getDb().prepare('SELECT 1 FROM client WHERE id = ?').get(maj.client_id)) {
+      throw ApiError.badRequest('Client inconnu.');
+    }
+  }
+  if ('statut' in req.body) maj.statut = valeurParmi(req.body.statut, 'statut', STATUTS_EVENEMENT);
+  if ('heure' in maj && maj.heure && !/^\d{2}:\d{2}$/.test(maj.heure)) {
+    throw ApiError.badRequest('Le champ "heure" doit être au format HH:MM.');
+  }
   if ('visibilite' in req.body) {
     // Seul l'auteur choisit le niveau de visibilité : un admin ne doit pas
     // pouvoir rendre public l'événement d'équipe de quelqu'un d'autre.
