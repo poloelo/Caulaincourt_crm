@@ -52,6 +52,37 @@ export default function ClientDetailPage() {
     }
   };
 
+  // Droit d'accès / portabilité : le fichier JSON est construit côté API,
+  // le navigateur le propose au téléchargement.
+  const exporterClient = async () => {
+    try {
+      const donneesExport = await api.exporterClient(id);
+      const blob = new Blob([JSON.stringify(donneesExport, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const lien = document.createElement('a');
+      lien.href = url;
+      lien.download = `client-${id}-${dateDuJour()}.json`;
+      lien.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErreur(e.message);
+    }
+  };
+
+  const anonymiserClient = async () => {
+    if (!window.confirm(
+      'Anonymiser ce client ? Son identité, ses coordonnées, ses notes et ses rappels seront '
+      + 'définitivement effacés. Ses achats restent comptés dans les statistiques. Action irréversible.',
+    )) return;
+    try {
+      await api.anonymiserClient(id);
+      setMessage('Client anonymisé.');
+      await charger();
+    } catch (e) {
+      setErreur(e.message);
+    }
+  };
+
   const traiterRappel = async (rappel, statut) => {
     try {
       const { rappel_suivant: suivant } = await api.majRappel(rappel.id, { statut });
@@ -97,6 +128,7 @@ export default function ClientDetailPage() {
   const { client, paires, soins, rappels, droits } = donnees;
   const aujourdhui = dateDuJour();
   const rappelsOuverts = rappels.filter((r) => r.statut === 'a_traiter');
+  const anonymise = Boolean(client.anonymise_le);
 
   return (
     <div className="page">
@@ -113,13 +145,19 @@ export default function ClientDetailPage() {
           </p>
         </div>
         <div className="actions-ligne">
-          {droits.modifiable && (
+          {droits.modifiable && !anonymise && (
             <>
               <Bouton onClick={() => setModale('edition')}>Modifier</Bouton>
               <Bouton onClick={() => setModale('rappel')}>+ Rappel</Bouton>
             </>
           )}
-          <Bouton variante="primaire" onClick={() => setModale('commande')}>+ Nouvelle commande</Bouton>
+          {!anonymise && (
+            <Bouton variante="primaire" onClick={() => setModale('commande')}>+ Nouvelle commande</Bouton>
+          )}
+          {droits.modifiable && (
+            <Bouton onClick={exporterClient} title="Export RGPD de toutes les données du client">Exporter</Bouton>
+          )}
+          {estAdmin && !anonymise && <Bouton onClick={anonymiserClient}>Anonymiser</Bouton>}
           {estAdmin && <Bouton variante="danger" onClick={supprimerClient}>Supprimer</Bouton>}
         </div>
       </div>
@@ -127,7 +165,14 @@ export default function ClientDetailPage() {
       <Alerte onFermer={() => setErreur(null)}>{erreur}</Alerte>
       <Alerte ton="succes" onFermer={() => setMessage(null)}>{message}</Alerte>
 
-      {!droits.modifiable && (
+      {anonymise && (
+        <Alerte ton="info">
+          Client anonymisé le {formatDate(client.anonymise_le)} : ses achats sont conservés pour les
+          statistiques, mais plus aucune donnée personnelle.
+        </Alerte>
+      )}
+
+      {!droits.modifiable && !anonymise && (
         <Alerte ton="info">
           Ce client est rattaché à {client.boutique_referente_nom} : consultation seule.
           Vous pouvez néanmoins lui enregistrer une commande ou un soin depuis votre boutique.
@@ -226,6 +271,14 @@ export default function ClientDetailPage() {
               <div>
                 <dt>Statut</dt>
                 <dd>{client.vip ? <Badge ton="vip">⭐ VIP</Badge> : 'Client'}</dd>
+              </div>
+              <div>
+                <dt>Sollicitations</dt>
+                <dd>
+                  {client.consentement_marketing
+                    ? `Accepte (depuis le ${formatDate(client.consentement_le)})`
+                    : 'Pas de consentement'}
+                </dd>
               </div>
               <div><dt>Boutique référente</dt><dd>{client.boutique_referente_nom}</dd></div>
               <div><dt>Paires suivies</dt><dd>{paires.length}</dd></div>

@@ -154,8 +154,23 @@ en place. Hors Docker : arrêter l'API, puis
 | `npm run demo:purge` | Retire le jeu de démonstration d'une base en service (`-- --appliquer`) |
 | `npm run sauvegarde` | Sauvegarde immédiate de la base (rotation comprise) |
 | `npm run restauration -- <fichier>` | Restaure une sauvegarde (API arrêtée) |
-| `npm test` | Tests unitaires + tests d'API (89 tests) |
+| `npm test` | Tests unitaires + tests d'API (93 tests) |
 | `npm run build` (frontend) | Build de production dans `dist/` |
+| `npm test` (e2e) | Parcours clés dans un vrai navigateur (Playwright) — voir ci-dessous |
+
+### Tests de bout en bout
+
+`e2e/` rejoue dans Chromium les parcours clés : première connexion et
+changement de mot de passe, saisie d'une commande avec une paire MTO,
+« Paire reçue », traitement d'un rappel, export RGPD. Playwright lance lui-même
+l'API (sur une base jetable avec le jeu de démo) et le front.
+
+```bash
+cd e2e
+npm install
+npx playwright install chromium   # une fois, si aucun Chromium n'est installé
+npm test
+```
 
 ---
 
@@ -191,7 +206,12 @@ en place. Hors Docker : arrêter l'API, puis
    de visibilité : **perso** (l'auteur seul, admin compris), **boutique**
    (l'équipe du point de vente + les admins) et **globale** (toutes les
    boutiques). Le calendrier du dashboard applique le même filtre.
-9. **Stock d'atelier** — teintures, crèmes, cirages et accessoires, avec
+9. **Commandes** — écran transverse : recherche par client, référence Shopify
+   ou modèle, période, et filtre des paires MTO pas encore reçues.
+10. **RGPD** — consentement aux sollicitations (daté), export JSON de toutes les
+   données d'un client, anonymisation par un admin (identité, coordonnées,
+   notes et rappels effacés ; ventes conservées pour les statistiques).
+11. **Stock d'atelier** — teintures, crèmes, cirages et accessoires, avec
    quantité ajustable en un clic et alerte visuelle sous le seuil.
 
 ### Hors périmètre (assumé)

@@ -2,9 +2,9 @@ import { Router } from 'express';
 import { getDb } from '../db/index.js';
 import { ApiError, asyncHandler } from '../utils/erreurs.js';
 import {
-  texteOptionnel, dateObligatoire, entierObligatoire, entierOptionnel,
+  texteOptionnel, dateObligatoire, dateOptionnelle, entierObligatoire, entierOptionnel,
 } from '../utils/validation.js';
-import { boutiqueDePortee, verifierEcritureBoutique } from '../middleware/auth.js';
+import { boutiqueDePortee, verifierEcritureBoutique, estAdmin } from '../middleware/auth.js';
 import { normaliserPaire, creerPaireAvecRappel } from './paires.js';
 import { aujourdhui } from '../utils/dates.js';
 
@@ -14,7 +14,9 @@ const SELECT_COMMANDE = `
   SELECT co.*, b.nom AS boutique_vente_nom,
          c.nom AS client_nom, c.prenom AS client_prenom,
          (SELECT COUNT(*) FROM paire p WHERE p.commande_id = co.id) AS nb_paires,
-         (SELECT IFNULL(SUM(p.prix), 0) FROM paire p WHERE p.commande_id = co.id) AS total
+         (SELECT IFNULL(SUM(p.prix), 0) FROM paire p WHERE p.commande_id = co.id) AS total,
+         (SELECT COUNT(*) FROM paire p WHERE p.commande_id = co.id AND p.mto = 1) AS nb_mto_en_cours,
+         (SELECT GROUP_CONCAT(p.modele_libelle, ' · ') FROM paire p WHERE p.commande_id = co.id) AS modeles
     FROM commande co
     JOIN boutique b ON b.id = co.boutique_vente_id
     JOIN client c   ON c.id = co.client_id
@@ -33,22 +35,55 @@ function pairesDeLaCommande(commandeId) {
   `).all(commandeId);
 }
 
-// GET /api/commandes
+// GET /api/commandes — écran transverse « je cherche une vente, pas un client »
+//   q          : nom / prénom du client, référence Shopify ou modèle
+//   du / au    : période d'achat
+//   mto        : 'en_cours' → commandes ayant au moins une paire MTO non reçue
+//   portee     : 'toutes' pour un vendeur (lecture des ventes ouverte, DECISIONS #4)
 router.get('/', asyncHandler(async (req, res) => {
-  const boutiqueId = boutiqueDePortee(req);
+  let boutiqueId = boutiqueDePortee(req);
+  if (!estAdmin(req) && req.query.portee === 'toutes') boutiqueId = null;
   const clientId = entierOptionnel(req.query.client_id, 'client_id');
+  const recherche = texteOptionnel(req.query.q, 'q', { max: 100 });
+  const du = dateOptionnelle(req.query.du, 'du');
+  const au = dateOptionnelle(req.query.au, 'au');
   const limite = entierOptionnel(req.query.limite, 'limite', { min: 1, max: 200 }) ?? 100;
+  const offset = entierOptionnel(req.query.offset, 'offset', { min: 0, max: 100_000 }) ?? 0;
 
   const conditions = [];
-  const params = { limite };
+  const params = {};
   if (boutiqueId !== null) { conditions.push('co.boutique_vente_id = @boutique_id'); params.boutique_id = boutiqueId; }
   if (clientId !== null) { conditions.push('co.client_id = @client_id'); params.client_id = clientId; }
+  if (du) { conditions.push('co.date_achat >= @du'); params.du = du; }
+  if (au) { conditions.push('co.date_achat <= @au'); params.au = au; }
+  if (req.query.mto === 'en_cours') {
+    conditions.push('EXISTS (SELECT 1 FROM paire p WHERE p.commande_id = co.id AND p.mto = 1)');
+  }
+  if (recherche) {
+    conditions.push(`(
+         c.nom LIKE @like COLLATE NOCASE
+      OR c.prenom LIKE @like COLLATE NOCASE
+      OR (IFNULL(c.prenom, '') || ' ' || c.nom) LIKE @like COLLATE NOCASE
+      OR co.reference_shopify LIKE @like COLLATE NOCASE
+      OR EXISTS (SELECT 1 FROM paire p WHERE p.commande_id = co.id
+                   AND p.modele_libelle LIKE @like COLLATE NOCASE)
+    )`);
+    params.like = `%${recherche}%`;
+  }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
+  const db = getDb();
+  const { total } = db.prepare(`
+    SELECT COUNT(*) AS total FROM commande co JOIN client c ON c.id = co.client_id ${where}
+  `).get(params);
+
   res.json({
-    commandes: getDb().prepare(`
-      ${SELECT_COMMANDE} ${where} ORDER BY co.date_achat DESC, co.id DESC LIMIT @limite
-    `).all(params),
+    commandes: db.prepare(`
+      ${SELECT_COMMANDE} ${where} ORDER BY co.date_achat DESC, co.id DESC LIMIT @limite OFFSET @offset
+    `).all({ ...params, limite, offset }),
+    total,
+    limite,
+    offset,
   });
 }));
 

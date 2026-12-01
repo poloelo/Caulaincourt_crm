@@ -77,6 +77,8 @@ export const api = {
   creerClient: (donnees) => requete('POST', '/clients', donnees),
   majClient: (id, donnees) => requete('PATCH', `/clients/${id}`, donnees),
   supprimerClient: (id) => requete('DELETE', `/clients/${id}`),
+  exporterClient: (id) => requete('GET', `/clients/${id}/export`),
+  anonymiserClient: (id) => requete('POST', `/clients/${id}/anonymiser`),
 
   commandes: (params) => requete('GET', `/commandes${qs(params)}`),
   creerCommande: (donnees) => requete('POST', '/commandes', donnees),

@@ -1,0 +1,13 @@
+{
+  "name": "caulaincourt-crm-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tests de bout en bout (navigateur) des parcours clés du CRM",
+  "scripts": {
+    "test": "playwright test --trace off"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

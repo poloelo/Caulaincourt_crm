@@ -23,6 +23,7 @@ export default function FormulaireClient({ client = null, onFermer, onEnregistre
     telephone: client?.telephone ?? '',
     date_anniversaire: client?.date_anniversaire ?? '',
     vip: Boolean(client?.vip),
+    consentement_marketing: Boolean(client?.consentement_marketing),
     notes: client?.notes ?? '',
     boutique_referente_id: client?.boutique_referente_id
       ?? (estAdmin ? (boutiques[0]?.id ?? '') : utilisateur.boutique_id),
@@ -44,6 +45,7 @@ export default function FormulaireClient({ client = null, onFermer, onEnregistre
       telephone: form.telephone,
       date_anniversaire: form.date_anniversaire || null,
       vip: form.vip,
+      consentement_marketing: form.consentement_marketing,
       notes: form.notes,
     };
     if (estAdmin) donnees.boutique_referente_id = Number(form.boutique_referente_id);
@@ -108,7 +110,22 @@ export default function FormulaireClient({ client = null, onFermer, onEnregistre
           </p>
         )}
 
-        <Champ label="Notes">
+        <label className="case">
+          <input
+            type="checkbox"
+            checked={form.consentement_marketing}
+            onChange={(e) => setForm({ ...form, consentement_marketing: e.target.checked })}
+          />
+          <span>
+            Le client accepte d’être sollicité (invitations, sorties de collection, offres)
+          </span>
+        </label>
+        <p className="champ__aide">
+          À cocher seulement si le client l’a demandé ou accepté explicitement. Les rappels
+          d’entretien de ses paires n’en dépendent pas.
+        </p>
+
+        <Champ label="Notes" aide="Préférences et informations utiles au service — pas de données de santé ni d’appréciation personnelle.">
           <textarea rows="3" value={form.notes} onChange={maj('notes')} />
         </Champ>
 

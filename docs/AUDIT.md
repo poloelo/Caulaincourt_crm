@@ -45,7 +45,7 @@ Passe de correction des quatre bloquants et du nettoyage sans arbitrage requis.
 
 ## État au 1er décembre 2026
 
-Passe de livraison (lots 1 à 3). `npm test` → **89/89**.
+Passe de livraison (lots 1 à 3). `npm test` → **93/93** (backend) et 6/6 parcours e2e.
 
 | Constat | État |
 | --- | --- |
@@ -59,7 +59,7 @@ Passe de livraison (lots 1 à 3). `npm test` → **89/89**.
 | Liste des rappels tronquée à 200 sans le dire | **corrigé** — total renvoyé, avertissement affiché |
 | Légende du calendrier | **corrigé** |
 | Absence de `vente_produit` / CA des soins | **reporté** — hors périmètre de la livraison |
-| Écran Commandes transverse | **non traité** |
+| Écran Commandes transverse | **corrigé** — menu Commandes, recherche et filtres |
 
 Une conséquence à surveiller, née de la correction du bloquant n° 2 : le rappel
 de soin d'une paire MTO réceptionnée est calculé depuis `date_achat + délai`,

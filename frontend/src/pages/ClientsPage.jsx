@@ -19,7 +19,7 @@ export default function ClientsPage() {
   const { boutiques, collections } = useReferentiel();
   const navigate = useNavigate();
   const [filtres, setFiltres] = useState({
-    q: '', portee: 'ma_boutique', boutique_id: '', vip: '', modele: '', forme: '',
+    q: '', portee: 'ma_boutique', boutique_id: '', vip: '', consentement: '', modele: '', forme: '',
   });
   const [offset, setOffset] = useState(0);
   const [donnees, setDonnees] = useState(null);
@@ -40,6 +40,7 @@ export default function ClientsPage() {
         q: courants.q,
         portee: courants.portee,
         vip: courants.vip,
+        consentement: courants.consentement,
         modele: courants.modele,
         forme: courants.forme,
         limite: PAR_PAGE,
@@ -68,7 +69,7 @@ export default function ClientsPage() {
     setFiltres((actuels) => ({ ...actuels, ...modifications }));
   };
   const maj = (champ) => (e) => majFiltres({ [champ]: e.target.value });
-  const filtreActif = filtres.vip !== '' || filtres.modele !== '' || filtres.forme !== '';
+  const filtreActif = filtres.vip !== '' || filtres.consentement !== '' || filtres.modele !== '' || filtres.forme !== '';
 
   const debut = donnees && donnees.clients.length > 0 ? offset + 1 : 0;
   const fin = donnees ? offset + donnees.clients.length : 0;
@@ -106,6 +107,15 @@ export default function ClientsPage() {
               <option value="">Tous</option>
               <option value="true">⭐ VIP uniquement</option>
               <option value="false">Non VIP</option>
+            </select>
+          </label>
+
+          <label className="filtre">
+            <span>Sollicitations</span>
+            <select value={filtres.consentement} onChange={maj('consentement')}>
+              <option value="">Tous</option>
+              <option value="true">Accepte les sollicitations</option>
+              <option value="false">Sans consentement</option>
             </select>
           </label>
 
@@ -148,7 +158,7 @@ export default function ClientsPage() {
           {filtreActif && (
             <Bouton
               taille="petit"
-              onClick={() => majFiltres({ vip: '', modele: '', forme: '' })}
+              onClick={() => majFiltres({ vip: '', consentement: '', modele: '', forme: '' })}
             >
               Effacer les filtres
             </Bouton>
